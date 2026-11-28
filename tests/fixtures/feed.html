@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  html,body{margin:0;background:#fff}
+  header{position:fixed;top:0;left:0;right:0;height:86px;background:#FF6154;z-index:20}
+  .wrap{padding:86px 24px 0;display:flex;gap:24px}
+  main{width:900px}
+  aside{width:280px}
+  .card{display:flex;align-items:center;height:72px;border-bottom:1px solid #eee}
+  .sw{width:36px;height:36px}
+  aside .box{height:100px;background:#111827;margin:12px 0}
+</style>
+</head>
+<body>
+  <header id="bar"></header>
+  <div class="wrap">
+    <main id="list"></main>
+    <aside><div class="box"></div><div class="box"></div></aside>
+  </div>
+<script>
+const list = document.getElementById("list");
+for (let n = 1; n <= 40; n += 1) {
+  const r = 20 + ((n * 47) % 200);
+  const g = 20 + ((n * 89) % 200);
+  const b = 20 + ((n * 131) % 200);
+  const row = document.createElement("div");
+  row.className = "card";
+  row.innerHTML = `<div class="sw" style="background:rgb(${r},${g},${b})"></div>`;
+  list.appendChild(row);
+}
+</script>
+</body>
+</html>

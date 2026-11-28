@@ -26,6 +26,171 @@ function pngSize(bytes) {
   return { width: width >>> 0, height: height >>> 0 };
 }
 
+function paeth(left, up, upLeft) {
+  const estimate = left + up - upLeft;
+  const dl = Math.abs(estimate - left);
+  const du = Math.abs(estimate - up);
+  const dul = Math.abs(estimate - upLeft);
+  if (dl <= du && dl <= dul) return left;
+  if (du <= dul) return up;
+  return upLeft;
+}
+
+/** Chrome's bitmap cache turns a cropped screenshot back into the full viewport. Decode the file ourselves. */
+async function decodePng(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let colorType = 6;
+  const parts = [];
+  while (offset + 12 <= bytes.length) {
+    const length = view.getUint32(offset);
+    const type = String.fromCharCode(bytes[offset + 4], bytes[offset + 5], bytes[offset + 6], bytes[offset + 7]);
+    const start = offset + 8;
+    if (type === "IHDR") {
+      width = view.getUint32(start);
+      height = view.getUint32(start + 4);
+      colorType = bytes[start + 9];
+      if (bytes[start + 8] !== 8 || bytes[start + 12] !== 0) throw new Error("png");
+    } else if (type === "IDAT") {
+      parts.push(bytes.subarray(start, start + length));
+    } else if (type === "IEND") {
+      break;
+    }
+    offset = start + length + 4;
+  }
+  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : 0;
+  if (!width || !height || !channels) throw new Error("png");
+  let packed = 0;
+  for (const part of parts) packed += part.length;
+  const compressed = new Uint8Array(packed);
+  let cursor = 0;
+  for (const part of parts) {
+    compressed.set(part, cursor);
+    cursor += part.length;
+  }
+  const inflated = new Uint8Array(
+    await new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer(),
+  );
+  const stride = width * channels;
+  const expected = height * (stride + 1);
+  if (inflated.length < expected) throw new Error("png");
+  const out = new Uint8ClampedArray(width * height * 4);
+  let src = 0;
+  let previous = new Uint8Array(stride);
+  for (let y = 0; y < height; y += 1) {
+    const filter = inflated[src];
+    src += 1;
+    const current = new Uint8Array(stride);
+    for (let i = 0; i < stride; i += 1) {
+      const left = i >= channels ? current[i - channels] : 0;
+      const up = previous[i];
+      const upLeft = i >= channels ? previous[i - channels] : 0;
+      let value = inflated[src + i];
+      if (filter === 1) value += left;
+      else if (filter === 2) value += up;
+      else if (filter === 3) value += (left + up) >> 1;
+      else if (filter === 4) value += paeth(left, up, upLeft);
+      current[i] = value & 255;
+    }
+    src += stride;
+    const dest = y * width * 4;
+    if (channels === 4) out.set(current, dest);
+    else {
+      for (let x = 0; x < width; x += 1) {
+        out[dest + x * 4] = current[x * 3];
+        out[dest + x * 4 + 1] = current[x * 3 + 1];
+        out[dest + x * 4 + 2] = current[x * 3 + 2];
+        out[dest + x * 4 + 3] = 255;
+      }
+    }
+    previous = current;
+  }
+  return new ImageData(out, width, height);
+}
+
+async function encodeImageData(image) {
+  const { width, height, data } = image;
+  const stream = new CompressionStream("deflate");
+  const writer = stream.writable.getWriter();
+  const reader = stream.readable.getReader();
+  const compressed = [];
+  const pump = (async () => {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      compressed.push(value);
+    }
+  })();
+  const stride = width * 4;
+  for (let y = 0; y < height; y += 1) {
+    const row = new Uint8Array(1 + stride);
+    row.set(data.subarray(y * stride, (y + 1) * stride), 1);
+    await writer.ready;
+    await writer.write(row);
+  }
+  await writer.close();
+  await pump;
+  let size = 0;
+  for (const part of compressed) size += part.length;
+  const idat = new Uint8Array(size);
+  let offset = 0;
+  for (const part of compressed) {
+    idat.set(part, offset);
+    offset += part.length;
+  }
+  const ihdr = new Uint8Array(13);
+  const view = new DataView(ihdr.buffer);
+  view.setUint32(0, width);
+  view.setUint32(4, height);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const parts = [signature, pngChunk("IHDR", ihdr), pngChunk("IDAT", idat), pngChunk("IEND", new Uint8Array())];
+  let length = 0;
+  for (const part of parts) length += part.length;
+  const bytes = new Uint8Array(length);
+  let cursor = 0;
+  for (const part of parts) {
+    bytes.set(part, cursor);
+    cursor += part.length;
+  }
+  return bytes;
+}
+
+async function cropPng(bytes, rect) {
+  const size = pngSize(bytes);
+  if (!size) return bytes;
+  const x = Math.max(0, Math.min(size.width - 1, rect.x));
+  const y = Math.max(0, Math.min(size.height - 1, rect.y));
+  const width = Math.max(1, Math.min(size.width - x, rect.width));
+  const height = Math.max(1, Math.min(size.height - y, rect.height));
+  if (x === 0 && y === 0 && width >= size.width - 1 && height >= size.height - 1) return bytes;
+  const image = await decodePng(bytes);
+  const out = new Uint8ClampedArray(width * height * 4);
+  const stride = image.width * 4;
+  const rowBytes = width * 4;
+  for (let row = 0; row < height; row += 1) {
+    const from = (y + row) * stride + x * 4;
+    out.set(image.data.subarray(from, from + rowBytes), row * rowBytes);
+  }
+  return encodeImageData(new ImageData(out, width, height));
+}
+
+const decodedPng = new WeakMap();
+
+async function loadPng(bytes) {
+  const cached = decodedPng.get(bytes);
+  if (cached) return cached;
+  const image = await decodePng(bytes);
+  const canvas = new OffscreenCanvas(image.width, image.height);
+  canvas.getContext("2d", { willReadFrequently: true }).putImageData(image, 0, 0);
+  canvas.close = () => {};
+  decodedPng.set(bytes, canvas);
+  return canvas;
+}
+
 function blockedUrl(url = "") {
   return /^(chrome|chrome-extension|edge|about|devtools|view-source|chrome-untrusted):/i.test(url)
     || url.startsWith("https://chrome.google.com/webstore")
@@ -104,9 +269,7 @@ async function shotToPng(bytesList) {
   const MAX_H = 32768;
   const MAX_W = 8192;
   const bitmaps = [];
-  for (const bytes of bytesList) {
-    bitmaps.push(await createImageBitmap(new Blob([bytes], { type: "image/png" })));
-  }
+  for (const bytes of bytesList) bitmaps.push(await loadPng(bytes));
   const width = bitmaps[0].width;
   const height = bitmaps.reduce((sum, bitmap) => sum + bitmap.height, 0);
   let scale = 1;
@@ -120,15 +283,14 @@ async function shotToPng(bytesList) {
       return { blob, width, height, scaled: false };
     }
     const canvas = new OffscreenCanvas(width, height);
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
     let y = 0;
     for (const bitmap of bitmaps) {
       ctx.drawImage(bitmap, 0, y);
       y += bitmap.height;
       bitmap.close();
     }
-    const blob = await canvas.convertToBlob({ type: "image/png" });
-    if (!blob) throw new Error(t("imageTooBig"));
+    const blob = new Blob([await encodeImageData(ctx.getImageData(0, 0, width, height))], { type: "image/png" });
     return { blob, width, height, scaled: false };
   }
 
@@ -336,29 +498,11 @@ async function cropSlice(bytes, cssTop, cssHeight, cssViewport) {
   const top = Math.max(0, Math.round(cssTop * px));
   const height = Math.max(1, Math.min(size.height - top, Math.round(cssHeight * px)));
   if (top === 0 && height >= size.height - 2) return bytes;
-  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-  const canvas = new OffscreenCanvas(bitmap.width, height);
-  canvas.getContext("2d").drawImage(bitmap, 0, top, bitmap.width, height, 0, 0, bitmap.width, height);
-  bitmap.close();
-  const blob = await canvas.convertToBlob({ type: "image/png" });
-  if (!blob) throw new Error(t("imageTooBig"));
-  return new Uint8Array(await blob.arrayBuffer());
+  return cropPng(bytes, { x: 0, y: top, width: size.width, height });
 }
 
 async function cropDevicePixels(bytes, rect) {
-  const size = pngSize(bytes);
-  if (!size) return bytes;
-  const x = Math.max(0, Math.min(size.width - 1, rect.x));
-  const y = Math.max(0, Math.min(size.height - 1, rect.y));
-  const width = Math.max(1, Math.min(size.width - x, rect.width));
-  const height = Math.max(1, Math.min(size.height - y, rect.height));
-  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-  const canvas = new OffscreenCanvas(width, height);
-  canvas.getContext("2d").drawImage(bitmap, x, y, width, height, 0, 0, width, height);
-  bitmap.close();
-  const blob = await canvas.convertToBlob({ type: "image/png" });
-  if (!blob) throw new Error(t("imageTooBig"));
-  return new Uint8Array(await blob.arrayBuffer());
+  return cropPng(bytes, rect);
 }
 
 const SEAM_BLEND = 0;
@@ -366,8 +510,8 @@ const SEAM_WINDOW = 16;
 const SEAM_THRESHOLD = 12;
 
 async function fadeBytes(prevBytes, frameBytes, cut, blend) {
-  const prev = await createImageBitmap(new Blob([prevBytes], { type: "image/png" }));
-  const frame = await createImageBitmap(new Blob([frameBytes], { type: "image/png" }));
+  const prev = await loadPng(prevBytes);
+  const frame = await loadPng(frameBytes);
   const width = prev.width;
   if (frame.width !== width || cut < blend || cut > frame.height || prev.height < blend) {
     prev.close();
@@ -397,9 +541,7 @@ async function fadeBytes(prevBytes, frameBytes, cut, blend) {
   ctx.putImageData(old, 0, prev.height - blend);
   prev.close();
   frame.close();
-  const blob = await canvas.convertToBlob({ type: "image/png" });
-  if (!blob) return prevBytes;
-  return new Uint8Array(await blob.arrayBuffer());
+  return encodeImageData(ctx.getImageData(0, 0, width, prev.height));
 }
 
 async function joinFrame(previousBytes, frameBytes, expectedCss, viewportCss, overlapCss) {
@@ -470,7 +612,7 @@ function paintStrip(ctx, bitmap, x, y, blend) {
 async function composeInner(tiles, cssWidth) {
   const bitmaps = [];
   for (const tile of tiles) {
-    bitmaps.push(await createImageBitmap(new Blob([tile.bytes], { type: "image/png" })));
+    bitmaps.push(await loadPng(tile.bytes));
   }
   const fullWidth = bitmaps[0].width;
   const scale = fullWidth / Math.max(1, cssWidth);
@@ -544,8 +686,7 @@ async function composeInner(tiles, cssWidth) {
     stretch(sides.right);
   }
   bitmaps[0].close();
-  const blob = await canvas.convertToBlob({ type: "image/png" });
-  if (!blob) throw new Error(t("imageTooBig"));
+  const blob = new Blob([await encodeImageData(ctx.getImageData(0, 0, width, height))], { type: "image/png" });
   return { blob, width, height, scaled: outScale < 0.999 };
 }
 
@@ -571,7 +712,7 @@ async function readScroller(tabId) {
 }
 
 async function imageGray(bytes) {
-  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+  const bitmap = await loadPng(bytes);
   const width = bitmap.width;
   const height = bitmap.height;
   const canvas = new OffscreenCanvas(width, height);
@@ -827,7 +968,9 @@ async function captureSurface(tabId, info) {
     }
     const joined = await joinFrame(previousBytes, tile, committed - pos.y, pos.viewport, overlap);
     if (joined.height < 2) break;
-    tiles[tiles.length - 1] = joined.prevOut;
+    // previousBytes is the full frame used to match the seam. Writing it back
+    // would replace the cropped strip with that whole viewport.
+    if (joined.prevOut !== previousBytes) tiles[tiles.length - 1] = joined.prevOut;
     tiles.push(joined.rows);
     previousBytes = tile;
     committed = docEnd;
@@ -886,7 +1029,7 @@ async function scrollStitch(tab, cssHeight, info) {
     }
     const joined = await joinFrame(previousBytes, bytes, committed - pos.y, pos.viewport, overlap);
     if (joined.height < 2) break;
-    slices[slices.length - 1] = joined.prevOut;
+    if (joined.prevOut !== previousBytes) slices[slices.length - 1] = joined.prevOut;
     slices.push(joined.rows);
     previousBytes = bytes;
     committed = docEnd;
