@@ -84,12 +84,20 @@
     "description": "Privacy note on the result page."
   },
   "capturing": {
-    "message": "Capturing… slice $SLICE$ of $TOTAL$",
+    "message": "Capturing the page · $SLICE$ of $TOTAL$",
     "description": "Progress while slices are taken.",
     "placeholders": {
       "slice": { "content": "$1", "example": "2" },
       "total": { "content": "$2", "example": "9" }
     }
+  },
+  "preparingPage": {
+    "message": "Preparing the page",
+    "description": "Shown before the first slice, while the page is readied."
+  },
+  "finishingShot": {
+    "message": "Putting the page together",
+    "description": "Shown while captured slices are joined."
   },
   "captureFailed": {
     "message": "Couldn't capture the page",

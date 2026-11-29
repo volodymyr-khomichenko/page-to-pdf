@@ -84,12 +84,20 @@
     "description": "Примітка на сторінці знімка."
   },
   "capturing": {
-    "message": "Знімаю… фрагмент $SLICE$ з $TOTAL$",
+    "message": "Знімаю сторінку · $SLICE$ із $TOTAL$",
     "description": "Прогрес зйомки.",
     "placeholders": {
       "slice": { "content": "$1", "example": "2" },
       "total": { "content": "$2", "example": "9" }
     }
+  },
+  "preparingPage": {
+    "message": "Готую сторінку",
+    "description": "Показ перед першим кадром, поки сторінка готується."
+  },
+  "finishingShot": {
+    "message": "Збираю сторінку",
+    "description": "Показ, поки кадри склеюються."
   },
   "captureFailed": {
     "message": "Не вдалося зняти сторінку",

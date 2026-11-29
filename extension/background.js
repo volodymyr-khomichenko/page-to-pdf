@@ -390,30 +390,54 @@ async function settleScroll(tabId, target) {
     const result = await send(tabId, "Runtime.evaluate", {
       expression: `(() => new Promise((resolve) => {
         const want = ${want};
+        const animate = ${attempt === 0 ? "true" : "false"};
         const marked = document.querySelector("[data-wp-scroller]");
         const root = marked || document.scrollingElement || document.documentElement;
         const viewport = marked ? marked.clientHeight : window.innerHeight;
         const maxScroll = Math.max(0, root.scrollHeight - viewport);
         const y = Math.min(want, maxScroll);
         document.documentElement.style.scrollBehavior = "auto";
-        root.scrollTop = y;
-        if (!marked) {
-          window.scrollTo(0, y);
-          document.documentElement.scrollTop = y;
+        if (document.body) document.body.style.scrollBehavior = "auto";
+        const read = () => (marked ? root.scrollTop || 0 : window.scrollY || root.scrollTop || 0);
+        const apply = (next) => {
+          root.scrollTop = next;
+          if (!marked) {
+            window.scrollTo(0, next);
+            document.documentElement.scrollTop = next;
+          }
+        };
+        const finish = () => {
+          apply(y);
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            setTimeout(() => {
+              const now = marked || document.scrollingElement || document.documentElement;
+              resolve({
+                scrollY: marked ? now.scrollTop || 0 : window.scrollY || 0,
+                scrollTop: now.scrollTop || 0,
+                y,
+                maxScroll,
+                viewport,
+                inner: Boolean(marked),
+              });
+            }, 48);
+          }));
+        };
+        const start = read();
+        const dist = y - start;
+        if (!animate || Math.abs(dist) < 2) {
+          finish();
+          return;
         }
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-          setTimeout(() => {
-            const now = marked || document.scrollingElement || document.documentElement;
-            resolve({
-              scrollY: marked ? now.scrollTop || 0 : window.scrollY || 0,
-              scrollTop: now.scrollTop || 0,
-              y,
-              maxScroll,
-              viewport,
-              inner: Boolean(marked),
-            });
-          }, 80);
-        }));
+        const duration = Math.min(440, Math.max(260, Math.abs(dist) * 0.62));
+        const t0 = performance.now();
+        const tick = (now) => {
+          const t = Math.min(1, (now - t0) / duration);
+          const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+          apply(Math.round(start + dist * eased));
+          if (t < 1) requestAnimationFrame(tick);
+          else finish();
+        };
+        requestAnimationFrame(tick);
       }))()`,
       awaitPromise: true,
       returnByValue: true,
@@ -432,19 +456,23 @@ async function settleScroll(tabId, target) {
   return last;
 }
 
-async function showProgress(tabId, n, total) {
-  const label = t("capturing", [String(n), String(total)]);
-  const ratio = Math.max(0.06, Math.min(1, n / Math.max(1, total)));
+async function showProgress(tabId, n, total, phase) {
+  const label =
+    phase === "prepare" ? t("preparingPage") : phase === "finish" ? t("finishingShot") : t("capturing", [String(n), String(total)]);
+  const ratio =
+    phase === "prepare" ? 0.08 : phase === "finish" ? 1 : Math.max(0.08, Math.min(1, n / Math.max(1, total)));
+  const badge = phase === "prepare" ? "…" : phase === "finish" ? "✓" : `${n}/${total}`.slice(0, 4);
   await chrome.action.setTitle({ tabId, title: label });
-  await chrome.action.setBadgeText({ tabId, text: `${n}/${total}`.slice(0, 4) });
+  await chrome.action.setBadgeText({ tabId, text: badge });
   await send(tabId, "Runtime.evaluate", {
     expression: `(() => {
       let el = document.getElementById("wp-progress");
       if (!el) {
         el = document.createElement("div");
         el.id = "wp-progress";
-        el.setAttribute("style", "position:fixed;z-index:2147483647;left:0;right:0;bottom:0;height:36px;display:flex;align-items:center;gap:12px;padding:0 14px;background:#ffffff;border-top:1px solid #DCE1EA;pointer-events:none;font:600 12px/1 Roboto,Arial,sans-serif;color:#111827");
-        el.innerHTML = '<span id="wp-progress-label" style="white-space:nowrap"></span><span style="flex:1;height:10px;background:#DCE1EA;border-radius:3px;overflow:hidden"><span id="wp-progress-fill" style="display:block;height:100%;width:0;background:#2449D8;transition:width .6s linear"></span></span>';
+        el.setAttribute("role", "status");
+        el.setAttribute("style", "position:fixed;z-index:2147483647;left:50%;top:18px;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;min-width:240px;max-width:min(440px,calc(100vw - 32px));padding:10px 14px 11px;background:#2449D8;color:#ffffff;border-radius:3px;pointer-events:none;font:700 12px/1.2 Roboto,Arial,sans-serif;letter-spacing:.06em;text-transform:uppercase");
+        el.innerHTML = '<span id="wp-progress-label" style="white-space:nowrap;text-align:center"></span><span style="display:block;height:4px;background:rgba(255,255,255,.28);border-radius:3px;overflow:hidden"><span id="wp-progress-fill" style="display:block;height:100%;width:0;background:#ffffff;border-radius:3px;transition:width .35s linear"></span></span>';
         document.documentElement.appendChild(el);
       }
       const labelEl = el.querySelector("#wp-progress-label");
@@ -769,9 +797,10 @@ async function captureInner(tabId, info) {
   }
   hidden.push(0);
   await waitForSlice(tabId);
-  await sleep(160);
+  await sleep(90);
   await concealProgress(tabId);
   const first = await grabViewport(tabId);
+  await showProgress(tabId, 1, estimated);
   const firstSize = pngSize(first);
   const scaleX = firstSize ? firstSize.width / Math.max(1, info.cssWidth) : info.dpr || 1;
   const scaleY = firstSize ? firstSize.height / viewport : info.dpr || 1;
@@ -802,7 +831,7 @@ async function captureInner(tabId, info) {
     await showProgress(tabId, tiles.length + 1, estimated);
     await settleScroll(tabId, target);
     await waitForSlice(tabId);
-    await sleep(160);
+    await sleep(90);
     await concealProgress(tabId);
     const fresh = await readScroller(tabId);
     if (fresh) {
@@ -812,6 +841,7 @@ async function captureInner(tabId, info) {
     }
     const scrollTop = fresh ? fresh.scrollTop || 0 : target;
     const frame = await grabViewport(tabId);
+    await showProgress(tabId, tiles.length + 1, estimated);
     const rect = deviceBox(box, scaleX, scaleY);
     const viewBytes = await cropDevicePixels(frame, rect);
     const view = await imageGray(viewBytes);
@@ -861,8 +891,9 @@ async function captureInner(tabId, info) {
     previousScrollTop = scrollTop;
     if (scrollTop >= maxScroll - 1) break;
   }
-  await clearProgress(tabId);
+  await showProgress(tabId, tiles.length, tiles.length, "finish");
   const image = await composeInner(tiles, info.cssWidth);
+  await clearProgress(tabId);
   return { image, hidden, slices: tiles.length, path: "inner-scroll", truncated };
 }
 
@@ -951,9 +982,10 @@ async function captureSurface(tabId, info) {
     await waitForSlice(tabId);
     const docEnd = Math.min(cssHeight, pos.y + pos.viewport);
     if (committed > 0 && docEnd <= committed + 1) break;
-    await sleep(160);
+    await sleep(90);
     await concealProgress(tabId);
     const tile = await grabViewport(tabId);
+    await showProgress(tabId, tiles.length + 1, total);
     if (surfaceTooTall(tile, pos.viewport)) {
       console.info("[page-to-pdf] surface taller than the viewport, using scroll-stitch");
       return null;
@@ -975,9 +1007,10 @@ async function captureSurface(tabId, info) {
     previousBytes = tile;
     committed = docEnd;
   }
-  await clearProgress(tabId);
   if (!tiles.length) return null;
+  await showProgress(tabId, tiles.length, tiles.length, "finish");
   const image = await shotToPng(tiles);
+  await clearProgress(tabId);
   return { image, hidden, slices: tiles.length, path: "viewport-stitch" };
 }
 
@@ -1016,7 +1049,7 @@ async function scrollStitch(tab, cssHeight, info) {
     }
     const docEnd = Math.min(pos.height, pos.y + pos.viewport);
     if (committed > 0 && docEnd <= committed + 1) break;
-    await sleep(160);
+    await sleep(90);
     const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
     const bytes = base64ToBytes(dataUrl.split(",")[1]);
     if (!previousBytes) {
@@ -1035,7 +1068,15 @@ async function scrollStitch(tab, cssHeight, info) {
     committed = docEnd;
   }
   if (!slices.length) throw new Error(t("stitchFailed"));
+  await attach(tab.id);
+  try {
+    await showProgress(tab.id, slices.length, slices.length, "finish");
+  } catch {
+    /* the tab may already be gone */
+  }
   const image = await shotToPng(slices);
+  await clearProgress(tab.id).catch(() => {});
+  await detach(tab.id);
   return { image, hidden, slices: slices.length, path: "scroll-stitch" };
 }
 
@@ -1066,6 +1107,7 @@ async function capture(tab) {
   try {
     await attach(tab.id);
     prepared = true;
+    await showProgress(tab.id, 1, 1, "prepare");
     const info = await evaluate(tab.id, preparePage, [viewportArea, chooseScrollMode]);
     const started = Date.now();
     console.info(
@@ -1082,8 +1124,9 @@ async function capture(tab) {
       await send(tab.id, "Page.enable");
       if (info.scrollMode === "viewport") {
         await showProgress(tab.id, 1, 1);
-        await clearProgress(tab.id);
+        await concealProgress(tab.id);
         const tile = await grabViewport(tab.id);
+        await clearProgress(tab.id);
         shot = { image: await shotToPng([tile]), hidden: [0], slices: 1, path: "viewport" };
       } else if (info.scrollMode === "inner") {
         shot = await captureInner(tab.id, info);

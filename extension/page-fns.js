@@ -107,22 +107,49 @@ export async function preparePage() {
 
   const step = Math.max(240, Math.floor(vh * 0.9));
   const maxSteps = Math.ceil(CAP / step) + 8;
+  async function glide(to) {
+    const from = root.scrollTop || 0;
+    const dist = to - from;
+    const apply = (next) => {
+      root.scrollTop = next;
+      if (scroller.mode !== "inner") {
+        window.scrollTo(0, next);
+        document.documentElement.scrollTop = next;
+      }
+    };
+    if (Math.abs(dist) < 2) {
+      apply(to);
+      return;
+    }
+    const duration = Math.min(300, Math.max(170, Math.abs(dist) * 0.26));
+    const t0 = performance.now();
+    await new Promise((resolve) => {
+      const tick = (now) => {
+        const t = Math.min(1, (now - t0) / duration);
+        const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        apply(Math.round(from + dist * eased));
+        if (t < 1) requestAnimationFrame(tick);
+        else resolve();
+      };
+      requestAnimationFrame(tick);
+    });
+  }
   let y = 0;
   for (let i = 0; i < maxSteps && y < CAP; i += 1) {
-    root.scrollTop = y;
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await glide(y);
+    await new Promise((resolve) => setTimeout(resolve, 30));
     promoteImages();
     const grown = root.scrollHeight;
     const goal = Math.min(grown, CAP);
     if (y + step >= goal) {
-      root.scrollTop = Math.min(goal, CAP);
-      await new Promise((resolve) => setTimeout(resolve, 40));
+      await glide(Math.min(goal, CAP));
+      await new Promise((resolve) => setTimeout(resolve, 30));
       const again = root.scrollHeight;
       if (again <= grown + 8 || y + step >= CAP) break;
     }
     y += step;
   }
-  root.scrollTop = 0;
+  await glide(0);
 
   const pending = [...document.images].filter((img) => !img.complete);
   await Promise.race([
@@ -150,14 +177,11 @@ export async function preparePage() {
     const warmLimit = Math.min(root.scrollHeight, CAP);
     for (let y = 0; y < warmLimit; y += pause) {
       if (performance.now() - warmStart > 8000) break;
-      root.scrollTop = y;
-      if (scroller.mode === "document") window.scrollTo(0, y);
-      await new Promise((resolve) => setTimeout(resolve, 120));
+      await glide(y);
+      await new Promise((resolve) => setTimeout(resolve, 80));
     }
   }
-  window.scrollTo(0, 0);
-  root.scrollTop = 0;
-  document.documentElement.scrollTop = 0;
+  await glide(0);
   await new Promise((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(resolve)),
   );
@@ -395,10 +419,13 @@ export async function hideOverlays() {
     return stuck;
   }
 
-  const stuck = new Set(await nudge());
-  for (const el of seen) consider(el, stuck.has(el));
-  if (names.length) {
-    for (const el of await nudge()) consider(el, true);
+  const firstPass = document.documentElement.dataset.wpOverlays !== "1";
+  if (firstPass) {
+    const stuck = new Set(await nudge());
+    for (const el of seen) consider(el, stuck.has(el));
+    document.documentElement.dataset.wpOverlays = "1";
+  } else {
+    for (const el of seen) consider(el, false);
   }
 
   return { count: names.length, names: names.slice(0, 16), span: content };
@@ -447,6 +474,7 @@ export function restorePage() {
   restoreTree(document);
   document.getElementById("wp-hide-style")?.remove();
   document.getElementById("wp-progress")?.remove();
+  delete document.documentElement.dataset.wpOverlays;
   for (const el of document.querySelectorAll("[data-wp-sticky]")) {
     const previous = el.getAttribute("data-wp-sticky") || "";
     el.style.removeProperty("position");
