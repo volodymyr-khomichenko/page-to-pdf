@@ -457,29 +457,38 @@ async function settleScroll(tabId, target) {
 }
 
 async function showProgress(tabId, n, total, phase) {
-  const label =
-    phase === "prepare" ? t("preparingPage") : phase === "finish" ? t("finishingShot") : t("capturing", [String(n), String(total)]);
+  const step =
+    phase === "prepare"
+      ? "Reading this page"
+      : phase === "finish"
+        ? "Putting the screenshot together"
+        : "Part " + n + " of " + total;
   const ratio =
     phase === "prepare" ? 0.08 : phase === "finish" ? 1 : Math.max(0.08, Math.min(1, n / Math.max(1, total)));
   const badge = phase === "prepare" ? "…" : phase === "finish" ? "✓" : `${n}/${total}`.slice(0, 4);
-  await chrome.action.setTitle({ tabId, title: label });
+  await chrome.action.setTitle({ tabId, title: "Screenshot in progress. Do not move the mouse or scroll." });
   await chrome.action.setBadgeText({ tabId, text: badge });
   await send(tabId, "Runtime.evaluate", {
     expression: `(() => {
       let el = document.getElementById("wp-progress");
-      if (!el) {
+      if (!el || !el.querySelector("#wp-progress-step")) {
+        if (el) el.remove();
         el = document.createElement("div");
         el.id = "wp-progress";
         el.setAttribute("role", "status");
-        el.setAttribute("style", "position:fixed;z-index:2147483647;left:50%;top:18px;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;min-width:240px;max-width:min(440px,calc(100vw - 32px));padding:10px 14px 11px;background:#2449D8;color:#ffffff;border-radius:3px;pointer-events:none;font:700 12px/1.2 Roboto,Arial,sans-serif;letter-spacing:.06em;text-transform:uppercase");
-        el.innerHTML = '<span id="wp-progress-label" style="white-space:nowrap;text-align:center"></span><span style="display:block;height:4px;background:rgba(255,255,255,.28);border-radius:3px;overflow:hidden"><span id="wp-progress-fill" style="display:block;height:100%;width:0;background:#ffffff;border-radius:3px;transition:width .35s linear"></span></span>';
+        const card = document.createElement("div");
+        card.style.cssText = "width:min(480px,calc(100vw - 48px));background:#2449D8;color:#ffffff;border-radius:3px;padding:32px 32px 24px;box-sizing:border-box;font:700 16px/1.4 Roboto,Arial,sans-serif;text-align:center";
+        card.innerHTML = '<div id="wp-progress-label" style="font-size:28px;line-height:1.25;font-weight:700">Screenshot in progress</div><div style="margin-top:14px;font-size:16px;line-height:1.45;font-weight:500">Do not move the mouse. Do not scroll, click, or switch tabs.</div><div id="wp-progress-step" style="margin-top:12px;font-size:14px;letter-spacing:.04em;text-transform:uppercase;font-weight:700"></div><div style="margin-top:18px;height:6px;background:rgba(255,255,255,.28);border-radius:3px;overflow:hidden"><div id="wp-progress-fill" style="height:100%;width:0;background:#ffffff;border-radius:3px;transition:width .35s linear"></div></div>';
+        el.appendChild(card);
+        el.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(17,24,39,.55);pointer-events:auto;margin:0;padding:24px";
         document.documentElement.appendChild(el);
       }
-      const labelEl = el.querySelector("#wp-progress-label");
+      const stepEl = el.querySelector("#wp-progress-step");
       const fill = el.querySelector("#wp-progress-fill");
-      if (labelEl) labelEl.textContent = ${JSON.stringify(label)};
+      if (stepEl) stepEl.textContent = ${JSON.stringify(step)};
       if (fill) fill.style.width = "${Math.round(ratio * 100)}%";
       el.style.visibility = "visible";
+      el.style.display = "flex";
     })()`,
     returnByValue: true,
   });
