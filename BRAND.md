@@ -37,7 +37,7 @@ Match khomichenko.com: **Roboto** at 400, 500, and 700, then Arial, then sans-se
 - Buttons: 3px corner radius, min-height 44px, uppercase, bold. Primary is a solid accent. Secondary is a white fill with an accent border.
 - Panels and the result image use a 1px `#DCE1EA` border. No large shadows, no pills (`border-radius: 999px`).
 - Spacing stays on the existing landing rhythm: page padding, sections separated by a top border.
-- The capture progress panel is fixed in the centre of the page being captured, large enough to read over a dimmed page. English only: screenshot in progress, and a line telling the person not to move the mouse, scroll, click, or switch tabs. Accent background, white type, 3px radius. It is hidden only for the instant of each shot. Do not change how slices are taken.
+- During capture, a white full-screen notice stays still in the browser top layer (a modal dialog), so page scroll and the moving cursor cannot carry it away. English only, centered: “Screenshot in progress”, then “Do not move the mouse. Do not scroll, click, or switch tabs.”, then the part number and a progress bar. Accent card, white type, 3px radius. It is hidden only for the instant of each shot. Do not change how slices are taken.
 - Do not add a “Available in Chrome Web Store” badge, or any store badge, before the listing is actually published.
 
 ## Assets

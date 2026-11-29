@@ -390,7 +390,6 @@ async function settleScroll(tabId, target) {
     const result = await send(tabId, "Runtime.evaluate", {
       expression: `(() => new Promise((resolve) => {
         const want = ${want};
-        const animate = ${attempt === 0 ? "true" : "false"};
         const marked = document.querySelector("[data-wp-scroller]");
         const root = marked || document.scrollingElement || document.documentElement;
         const viewport = marked ? marked.clientHeight : window.innerHeight;
@@ -398,46 +397,24 @@ async function settleScroll(tabId, target) {
         const y = Math.min(want, maxScroll);
         document.documentElement.style.scrollBehavior = "auto";
         if (document.body) document.body.style.scrollBehavior = "auto";
-        const read = () => (marked ? root.scrollTop || 0 : window.scrollY || root.scrollTop || 0);
-        const apply = (next) => {
-          root.scrollTop = next;
-          if (!marked) {
-            window.scrollTo(0, next);
-            document.documentElement.scrollTop = next;
-          }
-        };
-        const finish = () => {
-          apply(y);
-          requestAnimationFrame(() => requestAnimationFrame(() => {
-            setTimeout(() => {
-              const now = marked || document.scrollingElement || document.documentElement;
-              resolve({
-                scrollY: marked ? now.scrollTop || 0 : window.scrollY || 0,
-                scrollTop: now.scrollTop || 0,
-                y,
-                maxScroll,
-                viewport,
-                inner: Boolean(marked),
-              });
-            }, 48);
-          }));
-        };
-        const start = read();
-        const dist = y - start;
-        if (!animate || Math.abs(dist) < 2) {
-          finish();
-          return;
+        root.scrollTop = y;
+        if (!marked) {
+          window.scrollTo(0, y);
+          document.documentElement.scrollTop = y;
         }
-        const duration = Math.min(440, Math.max(260, Math.abs(dist) * 0.62));
-        const t0 = performance.now();
-        const tick = (now) => {
-          const t = Math.min(1, (now - t0) / duration);
-          const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-          apply(Math.round(start + dist * eased));
-          if (t < 1) requestAnimationFrame(tick);
-          else finish();
-        };
-        requestAnimationFrame(tick);
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          setTimeout(() => {
+            const now = marked || document.scrollingElement || document.documentElement;
+            resolve({
+              scrollY: marked ? now.scrollTop || 0 : window.scrollY || 0,
+              scrollTop: now.scrollTop || 0,
+              y,
+              maxScroll,
+              viewport,
+              inner: Boolean(marked),
+            });
+          }, 48);
+        }));
       }))()`,
       awaitPromise: true,
       returnByValue: true,
@@ -470,25 +447,36 @@ async function showProgress(tabId, n, total, phase) {
   await chrome.action.setBadgeText({ tabId, text: badge });
   await send(tabId, "Runtime.evaluate", {
     expression: `(() => {
+      const held = window.scrollY || 0;
+      let style = document.getElementById("wp-progress-style");
+      if (!style) {
+        style = document.createElement("style");
+        style.id = "wp-progress-style";
+        style.textContent = "#wp-progress{position:fixed !important;inset:0 !important;width:100vw !important;height:100vh !important;max-width:none !important;max-height:none !important;margin:0 !important;padding:24px !important;border:0 !important;transform:none !important;background:#ffffff !important;color:#111827 !important;display:flex !important;align-items:center !important;justify-content:center !important;cursor:wait !important;z-index:2147483647 !important}#wp-progress::backdrop{background:#ffffff !important}html.wp-capturing,html.wp-capturing *{cursor:wait !important}";
+        document.documentElement.appendChild(style);
+      }
+      document.documentElement.classList.add("wp-capturing");
       let el = document.getElementById("wp-progress");
-      if (!el || !el.querySelector("#wp-progress-step")) {
+      if (!el || el.tagName !== "DIALOG" || !el.querySelector("#wp-progress-step")) {
         if (el) el.remove();
-        el = document.createElement("div");
+        el = document.createElement("dialog");
         el.id = "wp-progress";
         el.setAttribute("role", "status");
         const card = document.createElement("div");
-        card.style.cssText = "width:min(480px,calc(100vw - 48px));background:#2449D8;color:#ffffff;border-radius:3px;padding:32px 32px 24px;box-sizing:border-box;font:700 16px/1.4 Roboto,Arial,sans-serif;text-align:center";
-        card.innerHTML = '<div id="wp-progress-label" style="font-size:28px;line-height:1.25;font-weight:700">Screenshot in progress</div><div style="margin-top:14px;font-size:16px;line-height:1.45;font-weight:500">Do not move the mouse. Do not scroll, click, or switch tabs.</div><div id="wp-progress-step" style="margin-top:12px;font-size:14px;letter-spacing:.04em;text-transform:uppercase;font-weight:700"></div><div style="margin-top:18px;height:6px;background:rgba(255,255,255,.28);border-radius:3px;overflow:hidden"><div id="wp-progress-fill" style="height:100%;width:0;background:#ffffff;border-radius:3px;transition:width .35s linear"></div></div>';
+        card.style.cssText = "width:min(480px,calc(100vw - 48px));background:#2449D8;color:#ffffff;border-radius:3px;padding:32px 32px 24px;box-sizing:border-box;font:700 16px/1.4 Roboto,Arial,sans-serif;text-align:center;cursor:wait";
+        card.innerHTML = '<div style="font-size:28px;line-height:1.25;font-weight:700">Screenshot in progress</div><div style="margin-top:14px;font-size:16px;line-height:1.45;font-weight:500">Do not move the mouse. Do not scroll, click, or switch tabs.</div><div id="wp-progress-step" style="margin-top:12px;font-size:14px;letter-spacing:.04em;text-transform:uppercase;font-weight:700"></div><div style="margin-top:18px;height:6px;background:rgba(255,255,255,.28);border-radius:3px;overflow:hidden"><div id="wp-progress-fill" style="display:block;height:100%;width:0;background:#ffffff;border-radius:3px"></div></div>';
         el.appendChild(card);
-        el.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(17,24,39,.55);pointer-events:auto;margin:0;padding:24px";
         document.documentElement.appendChild(el);
       }
+      if (typeof el.showModal === "function" && !el.open) el.showModal();
+      el.style.setProperty("display", "flex", "important");
+      el.style.setProperty("visibility", "visible", "important");
       const stepEl = el.querySelector("#wp-progress-step");
       const fill = el.querySelector("#wp-progress-fill");
       if (stepEl) stepEl.textContent = ${JSON.stringify(step)};
       if (fill) fill.style.width = "${Math.round(ratio * 100)}%";
-      el.style.visibility = "visible";
-      el.style.display = "flex";
+      if (Math.abs((window.scrollY || 0) - held) > 1) window.scrollTo(0, held);
+      return true;
     })()`,
     returnByValue: true,
   });
@@ -498,7 +486,10 @@ async function concealProgress(tabId) {
   await send(tabId, "Runtime.evaluate", {
     expression: `(() => {
       const el = document.getElementById("wp-progress");
-      if (el) el.style.visibility = "hidden";
+      if (el) {
+        el.style.setProperty("display", "none", "important");
+        el.style.setProperty("visibility", "hidden", "important");
+      }
       return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 40))));
     })()`,
     awaitPromise: true,
@@ -508,7 +499,11 @@ async function concealProgress(tabId) {
 
 async function clearProgress(tabId) {
   await send(tabId, "Runtime.evaluate", {
-    expression: `document.getElementById("wp-progress")?.remove()`,
+    expression: `(() => {
+      document.getElementById("wp-progress")?.remove();
+      document.getElementById("wp-progress-style")?.remove();
+      document.documentElement.classList.remove("wp-capturing");
+    })()`,
     returnByValue: true,
   });
 }
