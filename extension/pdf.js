@@ -1,5 +1,7 @@
 const encoder = new TextEncoder();
 
+export const A4 = { width: 595.28, height: 841.89 };
+
 function fmt(n) {
   return (Math.round(n * 100) / 100).toString();
 }
@@ -15,8 +17,27 @@ function concat(chunks) {
   return out;
 }
 
+/** Every sheet is a full A4 page. A short last slice sits at the top; the rest stays white. */
+export function a4Layout(imageWidth, imageHeight) {
+  const width = Math.max(1, imageWidth);
+  const height = Math.max(1, imageHeight);
+  const slice = Math.max(1, Math.floor(width * (A4.height / A4.width)));
+  const pages = [];
+  for (let y = 0; y < height; y += slice) {
+    const sh = Math.min(slice, height - y);
+    pages.push({
+      y,
+      height: sh,
+      pageW: A4.width,
+      pageH: A4.height,
+      drawH: A4.width * (sh / width),
+    });
+  }
+  return pages;
+}
+
 /**
- * @param {{ jpeg: Uint8Array, imgW: number, imgH: number, pageW: number, pageH: number }[]} pages
+ * @param {{ jpeg: Uint8Array, imgW: number, imgH: number, pageW: number, pageH: number, drawH?: number }[]} pages
  * @returns {Uint8Array}
  */
 export function buildPdf(pages) {
@@ -49,12 +70,14 @@ export function buildPdf(pages) {
     if (!item.jpeg?.length || item.imgW < 1 || item.imgH < 1) {
       throw new Error(chrome.i18n.getMessage("emptyPdfImage"));
     }
+    const drawH = Number(item.drawH) > 0 ? Math.min(item.pageH, Number(item.drawH)) : item.pageH;
+    const drawY = Math.max(0, item.pageH - drawH);
     objects.set(item.pageId, {
       text:
         `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${fmt(item.pageW)} ${fmt(item.pageH)}] ` +
         `/Contents ${item.contentId} 0 R /Resources << /XObject << /Im0 ${item.imageId} 0 R >> >> >>`,
     });
-    const content = `q\n${fmt(item.pageW)} 0 0 ${fmt(item.pageH)} 0 0 cm\n/Im0 Do\nQ\n`;
+    const content = `q\n${fmt(item.pageW)} 0 0 ${fmt(drawH)} 0 ${fmt(drawY)} cm\n/Im0 Do\nQ\n`;
     objects.set(item.contentId, { stream: encoder.encode(content) });
     objects.set(item.imageId, {
       dict:

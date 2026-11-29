@@ -52,3 +52,17 @@ export async function getShot(id) {
   db.close();
   return value;
 }
+
+export async function deleteShot(id) {
+  const db = await openDb();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("shots", "readwrite");
+      tx.objectStore("shots").delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}

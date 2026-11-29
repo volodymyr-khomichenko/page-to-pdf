@@ -86,8 +86,11 @@ export async function preparePage() {
     }
   }
   const root = scroller.el;
-  if (!document.documentElement.dataset.wpScroll) {
-    document.documentElement.dataset.wpScroll = String(root.scrollTop || 0);
+  if (document.documentElement.dataset.wpScroll === undefined) {
+    const documentTop = window.scrollY || documentRoot.scrollTop || 0;
+    document.documentElement.dataset.wpScroll = String(
+      scroller.mode === "inner" ? documentTop : root.scrollTop || 0,
+    );
   }
   if (document.documentElement.dataset.wpScrollBehavior === undefined) {
     document.documentElement.dataset.wpScrollBehavior =
@@ -194,7 +197,7 @@ export async function preparePage() {
     viewportHeight: vh,
     dpr: window.devicePixelRatio || 1,
     truncated: scroller.mode === "viewport" ? false : fullHeight > CAP,
-    partial: scroller.mode === "viewport",
+    partial: false,
     scroller: scroller.name,
     scrollMode: scroller.mode,
     scrollerBox,
@@ -477,22 +480,29 @@ export function restorePage() {
       if (el.shadowRoot) restoreTree(el.shadowRoot);
     }
   }
+  function forEachDeep(root, selector, visit) {
+    if (!root?.querySelectorAll) return;
+    for (const el of root.querySelectorAll(selector)) visit(el);
+    for (const el of root.querySelectorAll("*")) {
+      if (el.shadowRoot) forEachDeep(el.shadowRoot, selector, visit);
+    }
+  }
   restoreTree(document);
   document.getElementById("wp-hide-style")?.remove();
   document.getElementById("wp-progress")?.remove();
   document.getElementById("wp-progress-style")?.remove();
   document.documentElement.classList.remove("wp-capturing");
   delete document.documentElement.dataset.wpOverlays;
-  for (const el of document.querySelectorAll("[data-wp-sticky]")) {
+  forEachDeep(document, "[data-wp-sticky]", (el) => {
     const previous = el.getAttribute("data-wp-sticky") || "";
     el.style.removeProperty("position");
     if (previous) el.style.position = previous;
     el.removeAttribute("data-wp-sticky");
-  }
-  for (const el of document.querySelectorAll("[data-wp-saved-scroll]")) {
+  });
+  forEachDeep(document, "[data-wp-saved-scroll]", (el) => {
     el.scrollTop = Number(el.getAttribute("data-wp-saved-scroll") || 0);
     el.removeAttribute("data-wp-saved-scroll");
-  }
+  });
   document.querySelector("[data-wp-scroller]")?.removeAttribute("data-wp-scroller");
   const behavior = document.documentElement.dataset.wpScrollBehavior;
   if (behavior !== undefined) {
@@ -502,7 +512,9 @@ export function restorePage() {
   }
   const y = Number(document.documentElement.dataset.wpScroll || 0);
   delete document.documentElement.dataset.wpScroll;
+  const top = Number.isFinite(y) ? y : 0;
   const root = document.scrollingElement || document.documentElement;
-  root.scrollTop = Number.isFinite(y) ? y : 0;
+  root.scrollTop = top;
+  window.scrollTo(0, top);
   return true;
 }

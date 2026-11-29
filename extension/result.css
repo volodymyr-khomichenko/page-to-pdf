@@ -94,6 +94,15 @@ button:disabled {
 
 button:not(:disabled):hover { filter: brightness(1.08); }
 
+button.quiet {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  margin-left: auto;
+}
+
+button.quiet:not(:disabled):hover { filter: none; background: #f3f4f6; }
+
 main {
   padding: 24px 16px 48px;
 }

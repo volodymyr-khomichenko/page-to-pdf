@@ -1,8 +1,11 @@
 import { framesNeedWait, hideOverlays, preparePage, restorePage } from "./page-fns.js";
 import { chooseScrollMode, contentBox, captureOverlap, seamBandCss, innerScrollTarget, matchBandOffset, nextInnerStrip, sidebarColumns, viewportArea } from "./scroll-plan.js";
+import { captureIsIncomplete, isForeignTab } from "./capture-rules.js";
 import { putShot } from "./idb.js";
 
-const busy = new Set();
+let captureLock = 0;
+const aborted = new Set();
+const detaching = new Set();
 
 function t(key, substitutions) {
   return chrome.i18n.getMessage(key, substitutions) || key;
@@ -178,16 +181,11 @@ async function cropPng(bytes, rect) {
   return encodeImageData(new ImageData(out, width, height));
 }
 
-const decodedPng = new WeakMap();
-
 async function loadPng(bytes) {
-  const cached = decodedPng.get(bytes);
-  if (cached) return cached;
   const image = await decodePng(bytes);
   const canvas = new OffscreenCanvas(image.width, image.height);
   canvas.getContext("2d", { willReadFrequently: true }).putImageData(image, 0, 0);
   canvas.close = () => {};
-  decodedPng.set(bytes, canvas);
   return canvas;
 }
 
@@ -244,59 +242,91 @@ async function attach(tabId) {
 }
 
 async function detach(tabId) {
+  detaching.add(tabId);
   try {
     await chrome.debugger.detach({ tabId });
   } catch {
     /* already detached */
+  } finally {
+    detaching.delete(tabId);
   }
 }
 
+function throwIfAborted(tabId) {
+  if (aborted.has(tabId)) throw new Error("detach");
+}
+
 async function restore(tabId) {
+  if (aborted.has(tabId)) {
+    try {
+      await chrome.tabs.get(tabId);
+    } catch {
+      return;
+    }
+  }
   try {
     await attach(tabId);
   } catch (error) {
     const message = String(error?.message || error);
-    if (!/already attached/i.test(message)) throw error;
+    if (!/already attached/i.test(message)) return;
   }
   try {
     await evaluate(tabId, restorePage);
+  } catch {
+    /* the tab is gone or the user dismissed the debugger bar */
   } finally {
     await detach(tabId);
   }
 }
 
+async function captureThisTab(tab) {
+  throwIfAborted(tab.id);
+  const current = await chrome.tabs.get(tab.id);
+  const [active] = await chrome.tabs.query({ active: true, windowId: current.windowId });
+  if (isForeignTab(tab.id, active?.id)) throw new Error(t("wrongTab"));
+  const dataUrl = await chrome.tabs.captureVisibleTab(current.windowId, { format: "png" });
+  const [still] = await chrome.tabs.query({ active: true, windowId: current.windowId });
+  if (isForeignTab(tab.id, still?.id)) throw new Error(t("wrongTab"));
+  const comma = String(dataUrl || "").indexOf(",");
+  if (comma < 0) throw new Error(t("noImage"));
+  return base64ToBytes(dataUrl.slice(comma + 1));
+}
+
 async function shotToPng(bytesList) {
   const MAX_H = 32768;
   const MAX_W = 8192;
-  const bitmaps = [];
-  for (const bytes of bytesList) bitmaps.push(await loadPng(bytes));
-  const width = bitmaps[0].width;
-  const height = bitmaps.reduce((sum, bitmap) => sum + bitmap.height, 0);
+  const sizes = bytesList.map((bytes) => pngSize(bytes) || { width: 0, height: 0 });
+  if (!sizes[0]?.width) throw new Error(t("noImage"));
+  const width = sizes[0].width;
+  const height = sizes.reduce((sum, size) => sum + size.height, 0);
   let scale = 1;
   if (height > MAX_H) scale = MAX_H / height;
   if (width * scale > MAX_W) scale = Math.min(scale, MAX_W / width);
   const scaled = scale < 0.999;
-  if (!scaled && width <= MAX_W && height <= 16384) {
-    if (bitmaps.length === 1) {
-      const blob = new Blob([bytesList[0]], { type: "image/png" });
-      bitmaps[0].close();
-      return { blob, width, height, scaled: false };
-    }
+  if (!scaled && bytesList.length === 1 && width <= MAX_W && height <= 16384) {
+    return { blob: new Blob([bytesList[0]], { type: "image/png" }), width, height, scaled: false };
+  }
+  const outW = Math.max(1, Math.round(width * scale));
+  const outH = Math.max(1, Math.round(height * scale));
+  if (!scaled && height <= 16384) {
     const canvas = new OffscreenCanvas(width, height);
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const ctx = canvas.getContext("2d");
     let y = 0;
-    for (const bitmap of bitmaps) {
+    for (let i = 0; i < bytesList.length; i += 1) {
+      const bytes = bytesList[i];
+      bytesList[i] = null;
+      const bitmap = await loadPng(bytes);
       ctx.drawImage(bitmap, 0, y);
-      y += bitmap.height;
-      bitmap.close();
+      y += sizes[i].height;
     }
     const blob = new Blob([await encodeImageData(ctx.getImageData(0, 0, width, height))], { type: "image/png" });
     return { blob, width, height, scaled: false };
   }
-
-  const outW = Math.max(1, Math.round(width * scale));
-  const outH = Math.max(1, Math.round(height * scale));
-  const blob = await encodePng(bitmaps, outW, outH, scale);
+  const blob = await encodePng(sizes, outW, outH, scale, async (index) => {
+    const bytes = bytesList[index];
+    bytesList[index] = null;
+    return loadPng(bytes);
+  });
   return { blob, width: outW, height: outH, scaled };
 }
 
@@ -324,7 +354,7 @@ function pngChunk(type, data) {
   return out;
 }
 
-async function encodePng(bitmaps, outW, outH, scale) {
+async function encodePng(sizes, outW, outH, scale, takeBitmap) {
   const stream = new CompressionStream("deflate");
   const writer = stream.writable.getWriter();
   const reader = stream.readable.getReader();
@@ -336,24 +366,24 @@ async function encodePng(bitmaps, outW, outH, scale) {
       compressed.push(value);
     }
   })();
-  let destY = 0;
-  for (let i = 0; i < bitmaps.length; i += 1) {
-    const bitmap = bitmaps[i];
-    const srcH = bitmap.height;
-    const next = i === bitmaps.length - 1 ? outH : Math.round(destY + srcH * scale);
-    const tileH = Math.max(1, next - Math.round(destY));
+  let sourceY = 0;
+  for (let i = 0; i < sizes.length; i += 1) {
+    const bitmap = await takeBitmap(i);
+    const srcH = sizes[i].height;
+    const next = i === sizes.length - 1 ? outH : Math.round((sourceY + srcH) * scale);
+    const tileH = Math.max(1, next - Math.round(sourceY * scale));
     const canvas = new OffscreenCanvas(outW, tileH);
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     ctx.drawImage(bitmap, 0, 0, outW, tileH);
-    bitmap.close();
     const pixels = ctx.getImageData(0, 0, outW, tileH).data;
     const stride = outW * 4;
     for (let y = 0; y < tileH; y += 1) {
       const row = new Uint8Array(1 + stride);
       row.set(pixels.subarray(y * stride, (y + 1) * stride), 1);
+      await writer.ready;
       await writer.write(row);
     }
-    destY += srcH * scale;
+    sourceY += srcH;
   }
   await writer.close();
   await pump;
@@ -642,25 +672,25 @@ function paintStrip(ctx, bitmap, x, y, blend) {
 }
 
 async function composeInner(tiles, cssWidth) {
-  const bitmaps = [];
-  for (const tile of tiles) {
-    bitmaps.push(await loadPng(tile.bytes));
-  }
-  const fullWidth = bitmaps[0].width;
+  const sizes = tiles.map((tile) => pngSize(tile.bytes));
+  if (!sizes[0]?.width) throw new Error(t("noImage"));
+  const fullWidth = sizes[0].width;
   const scale = fullWidth / Math.max(1, cssWidth);
-  const anchor = Math.max(
-    1,
-    Math.min(bitmaps[0].height, tiles[0].scrollerBottom || bitmaps[0].height),
-  );
+  const anchor = Math.max(1, Math.min(sizes[0].height, tiles[0].scrollerBottom || sizes[0].height));
   let extra = 0;
-  const strips = [];
-  for (let i = 1; i < bitmaps.length; i += 1) {
-    const bitmap = bitmaps[i];
+  const placed = [];
+  for (let i = 1; i < tiles.length; i += 1) {
     const column = tiles[i].pixelX == null ? Math.round((tiles[i].x || 0) * scale) : tiles[i].pixelX;
-    strips.push({ bitmap, column, width: bitmap.width, height: bitmap.height, blend: tiles[i].blend || 0 });
-    extra += bitmap.height - (tiles[i].blend || 0);
+    placed.push({
+      index: i,
+      column,
+      width: sizes[i].width,
+      height: sizes[i].height,
+      blend: tiles[i].blend || 0,
+    });
+    extra += sizes[i].height - (tiles[i].blend || 0);
   }
-  const fullHeight = Math.max(bitmaps[0].height, anchor + extra);
+  const fullHeight = Math.max(sizes[0].height, anchor + extra);
   let outScale = 1;
   if (fullHeight > 32768) outScale = 32768 / fullHeight;
   if (fullWidth * outScale > 8192) outScale = Math.min(outScale, 8192 / fullWidth);
@@ -673,16 +703,26 @@ async function composeInner(tiles, cssWidth) {
   const draw = (bitmap, x, y, w, h) => {
     ctx.drawImage(bitmap, Math.round(x * outScale), Math.round(y * outScale), Math.round(w * outScale), Math.round(h * outScale));
   };
-  draw(bitmaps[0], 0, 0, bitmaps[0].width, bitmaps[0].height);
+  const first = await loadPng(tiles[0].bytes);
+  tiles[0].bytes = null;
+  draw(first, 0, 0, first.width, first.height);
   let y = anchor;
-  for (const strip of strips) {
+  let stripWidth = 0;
+  let stripColumn = 0;
+  for (const strip of placed) {
+    const bitmap = await loadPng(tiles[strip.index].bytes);
+    tiles[strip.index].bytes = null;
     const skip = strip.blend || 0;
     const blend = outScale > 0.999 ? skip : 0;
+    if (!stripWidth) {
+      stripWidth = strip.width;
+      stripColumn = strip.column;
+    }
     if (blend >= 2) {
-      paintStrip(ctx, strip.bitmap, strip.column, y, blend);
+      paintStrip(ctx, bitmap, strip.column, y, blend);
     } else {
       ctx.drawImage(
-        strip.bitmap,
+        bitmap,
         0,
         skip,
         strip.width,
@@ -694,18 +734,16 @@ async function composeInner(tiles, cssWidth) {
       );
     }
     y += strip.height - skip;
-    strip.bitmap.close();
   }
-  const stripWidth = strips[0]?.width || 0;
   if (stripWidth >= 2) {
-    const sides = sidebarColumns(fullWidth, strips[0].column, stripWidth);
-    const fromY = Math.round(Math.min(bitmaps[0].height, anchor) * outScale);
+    const sides = sidebarColumns(fullWidth, stripColumn, stripWidth);
+    const fromY = Math.round(Math.min(first.height, anchor) * outScale);
     const stretch = (side) => {
       if (!side || height <= fromY) return;
       ctx.drawImage(
-        bitmaps[0],
+        first,
         side.x,
-        Math.max(0, Math.min(bitmaps[0].height, anchor) - 1),
+        Math.max(0, Math.min(first.height, anchor) - 1),
         side.width,
         1,
         Math.round(side.x * outScale),
@@ -717,7 +755,6 @@ async function composeInner(tiles, cssWidth) {
     stretch(sides.left);
     stretch(sides.right);
   }
-  bitmaps[0].close();
   const blob = new Blob([await encodeImageData(ctx.getImageData(0, 0, width, height))], { type: "image/png" });
   return { blob, width, height, scaled: outScale < 0.999 };
 }
@@ -817,8 +854,10 @@ async function captureInner(tabId, info) {
   let previousView = await imageGray(await cropDevicePixels(first, firstRect));
 
   let guard = 0;
+  let reachedEnd = false;
   while (guard < 80) {
     guard += 1;
+    throwIfAborted(tabId);
     const live = (await readScroller(tabId)) || raw;
     raw = live;
     box = contentBox(live);
@@ -826,7 +865,10 @@ async function captureInner(tabId, info) {
     const maxScroll = Math.max(0, live.scrollHeight - clientHeight);
     const overlap = captureOverlap(clientHeight);
     const target = innerScrollTarget(previousScrollTop, clientHeight, maxScroll, overlap);
-    if (target == null) break;
+    if (target == null) {
+      reachedEnd = true;
+      break;
+    }
     const outputCss = viewport + Math.max(0, previousScrollTop);
     if (outputCss >= CAP) {
       truncated = true;
@@ -889,16 +931,27 @@ async function captureInner(tabId, info) {
       });
       hidden.push(0);
     } else if (scrollTop >= maxScroll - 1) {
+      reachedEnd = true;
       break;
     }
     previousView = view;
     previousScrollTop = scrollTop;
-    if (scrollTop >= maxScroll - 1) break;
+    if (scrollTop >= maxScroll - 1) {
+      reachedEnd = true;
+      break;
+    }
   }
   await showProgress(tabId, tiles.length, tiles.length, "finish");
   const image = await composeInner(tiles, info.cssWidth);
   await clearProgress(tabId);
-  return { image, hidden, slices: tiles.length, path: "inner-scroll", truncated };
+  return {
+    image,
+    hidden,
+    slices: tiles.length,
+    path: "inner-scroll",
+    truncated,
+    incomplete: !truncated && !reachedEnd,
+  };
 }
 
 async function waitForSlice(tabId) {
@@ -971,9 +1024,11 @@ async function captureSurface(tabId, info) {
   let committed = 0;
   let previousBytes = null;
   let guard = 0;
+  let reachable = cssHeight;
   const total = Math.max(1, Math.ceil(cssHeight / Math.max(1, viewport - overlap)));
   while (committed < cssHeight - 1 && guard < 80) {
     guard += 1;
+    throwIfAborted(tabId);
     const target = committed === 0 ? 0 : Math.max(0, committed - overlap);
     await showProgress(tabId, tiles.length + 1, total);
     const pos = await settleScroll(tabId, target);
@@ -984,7 +1039,9 @@ async function captureSurface(tabId, info) {
       hidden.push(0);
     }
     await waitForSlice(tabId);
-    const docEnd = Math.min(cssHeight, pos.y + pos.viewport);
+    const actual = pos.inner ? pos.scrollTop : pos.scrollY;
+    const docEnd = Math.min(cssHeight, actual + pos.viewport);
+    reachable = Math.min(cssHeight, (Number(pos.maxScroll) || 0) + pos.viewport);
     if (committed > 0 && docEnd <= committed + 1) break;
     await sleep(90);
     await concealProgress(tabId);
@@ -995,14 +1052,14 @@ async function captureSurface(tabId, info) {
       return null;
     }
     if (!previousBytes) {
-      const keep = Math.max(1, docEnd - pos.y);
+      const keep = Math.max(1, docEnd - actual);
       const first = await cropSlice(tile, 0, keep, pos.viewport);
       tiles.push(first);
       previousBytes = first;
-      committed = pos.y + keep;
+      committed = actual + keep;
       continue;
     }
-    const joined = await joinFrame(previousBytes, tile, committed - pos.y, pos.viewport, overlap);
+    const joined = await joinFrame(previousBytes, tile, committed - actual, pos.viewport, overlap);
     if (joined.height < 2) break;
     // previousBytes is the full frame used to match the seam. Writing it back
     // would replace the cropped strip with that whole viewport.
@@ -1015,7 +1072,13 @@ async function captureSurface(tabId, info) {
   await showProgress(tabId, tiles.length, tiles.length, "finish");
   const image = await shotToPng(tiles);
   await clearProgress(tabId);
-  return { image, hidden, slices: tiles.length, path: "viewport-stitch" };
+  return {
+    image,
+    hidden,
+    slices: tiles.length,
+    path: "viewport-stitch",
+    incomplete: captureIsIncomplete(committed, reachable),
+  };
 }
 
 async function scrollStitch(tab, cssHeight, info) {
@@ -1026,9 +1089,11 @@ async function scrollStitch(tab, cssHeight, info) {
   let committed = 0;
   let previousBytes = null;
   let guard = 0;
+  let reachable = cssHeight;
   const total = Math.max(1, Math.ceil(cssHeight / Math.max(1, viewportGuess - overlap)));
   while (committed < cssHeight - 1 && guard < 80) {
     guard += 1;
+    throwIfAborted(tab.id);
     const target = committed === 0 ? 0 : Math.max(0, committed - overlap);
     await attach(tab.id);
     let pos;
@@ -1043,7 +1108,7 @@ async function scrollStitch(tab, cssHeight, info) {
       }
       await waitForSlice(tab.id);
       pos = {
-        y: settled.y,
+        y: settled.inner ? settled.scrollTop : settled.scrollY,
         viewport: settled.viewport,
         height: Math.min(cssHeight, settled.maxScroll + settled.viewport),
       };
@@ -1052,10 +1117,10 @@ async function scrollStitch(tab, cssHeight, info) {
       await detach(tab.id);
     }
     const docEnd = Math.min(pos.height, pos.y + pos.viewport);
+    reachable = pos.height;
     if (committed > 0 && docEnd <= committed + 1) break;
     await sleep(90);
-    const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
-    const bytes = base64ToBytes(dataUrl.split(",")[1]);
+    const bytes = await captureThisTab(tab);
     if (!previousBytes) {
       const keep = Math.max(1, docEnd - pos.y);
       const first = await cropSlice(bytes, 0, keep, pos.viewport);
@@ -1081,7 +1146,13 @@ async function scrollStitch(tab, cssHeight, info) {
   const image = await shotToPng(slices);
   await clearProgress(tab.id).catch(() => {});
   await detach(tab.id);
-  return { image, hidden, slices: slices.length, path: "scroll-stitch" };
+  return {
+    image,
+    hidden,
+    slices: slices.length,
+    path: "scroll-stitch",
+    incomplete: captureIsIncomplete(committed, reachable),
+  };
 }
 
 async function openResult(id) {
@@ -1092,23 +1163,25 @@ async function openResult(id) {
 
 async function capture(tab) {
   if (!tab?.id) throw new Error(t("noTab"));
-  if (!tab.url && !tab.pendingUrl) {
-    try {
-      tab = await chrome.tabs.get(tab.id);
-    } catch {
-      /* the click already identified the tab */
-    }
-  }
-  if (blockedUrl(tab.url || tab.pendingUrl || "")) {
-    throw new Error(t("blockedPage"));
-  }
-  if (busy.has(tab.id)) throw new Error(t("alreadyBusy"));
-  busy.add(tab.id);
+  if (captureLock) throw new Error(t("alreadyBusy"));
+  captureLock = tab.id;
+  aborted.delete(tab.id);
   startKeepAlive();
   await chrome.action.setBadgeBackgroundColor({ tabId: tab.id, color: "#2449D8" });
   await chrome.action.setBadgeText({ tabId: tab.id, text: "…" });
   let prepared = false;
   try {
+    if (!tab.url && !tab.pendingUrl) {
+      try {
+        tab = await chrome.tabs.get(tab.id);
+      } catch {
+        /* the click already identified the tab */
+      }
+    }
+    if (blockedUrl(tab.url || tab.pendingUrl || "")) {
+      throw new Error(t("blockedPage"));
+    }
+    throwIfAborted(tab.id);
     await attach(tab.id);
     prepared = true;
     await showProgress(tab.id, 1, 1, "prepare");
@@ -1126,12 +1199,13 @@ async function capture(tab) {
     let shot = null;
     try {
       await send(tab.id, "Page.enable");
+      throwIfAborted(tab.id);
       if (info.scrollMode === "viewport") {
         await showProgress(tab.id, 1, 1);
         await concealProgress(tab.id);
         const tile = await grabViewport(tab.id);
         await clearProgress(tab.id);
-        shot = { image: await shotToPng([tile]), hidden: [0], slices: 1, path: "viewport" };
+        shot = { image: await shotToPng([tile]), hidden: [0], slices: 1, path: "viewport", incomplete: false };
       } else if (info.scrollMode === "inner") {
         shot = await captureInner(tab.id, info);
       } else {
@@ -1158,14 +1232,14 @@ async function capture(tab) {
       height: image.height,
       scaled: image.scaled,
       truncated: Boolean(info.truncated || shot.truncated),
-      partial: Boolean(info.partial),
+      incomplete: Boolean(shot.incomplete),
       title: safeName(tab.title),
       url: tab.url || "",
       created: Date.now(),
       capture: captureMeta,
     });
     await openResult(id);
-    return { id, width: image.width, height: image.height, capture: captureMeta };
+    return { id, width: image.width, height: image.height, capture: captureMeta, incomplete: Boolean(shot.incomplete), truncated: Boolean(info.truncated || shot.truncated) };
   } finally {
     if (prepared) {
       try {
@@ -1174,7 +1248,8 @@ async function capture(tab) {
         /* page may have closed */
       }
     }
-    busy.delete(tab.id);
+    if (captureLock === tab.id) captureLock = 0;
+    aborted.delete(tab.id);
     stopKeepAlive();
     chrome.action.setBadgeText({ tabId: tab.id, text: "" }).catch(() => {});
     chrome.action.setTitle({ tabId: tab.id, title: t("actionTitle") }).catch(() => {});
@@ -1214,7 +1289,15 @@ function stopKeepAlive() {
 
 releaseStuckDebuggers();
 
+async function assertOwnTab(tab) {
+  const current = await chrome.tabs.get(tab.id);
+  const [active] = await chrome.tabs.query({ active: true, windowId: current.windowId });
+  if (isForeignTab(tab.id, active?.id)) throw new Error(t("wrongTab"));
+  return { id: current.id, activeId: active.id };
+}
+
 globalThis.__capture = capture;
+globalThis.__assertOwnTab = assertOwnTab;
 
 chrome.action.onClicked.addListener((tab) => {
   capture(tab).catch(async (error) => {
@@ -1229,6 +1312,11 @@ chrome.action.onClicked.addListener((tab) => {
   });
 });
 
-chrome.debugger.onDetach.addListener(() => {
-  /* user cancelled the infobar; the in-flight capture fails on its own */
+chrome.debugger.onDetach.addListener((source) => {
+  if (!source.tabId || detaching.has(source.tabId)) return;
+  aborted.add(source.tabId);
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  aborted.add(tabId);
 });

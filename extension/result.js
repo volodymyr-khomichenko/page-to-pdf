@@ -1,5 +1,5 @@
-import { buildPdf } from "./pdf.js";
-import { getShot } from "./idb.js";
+import { buildPdf, a4Layout } from "./pdf.js";
+import { deleteShot, getShot } from "./idb.js";
 
 const status = document.querySelector("#status");
 const meta = document.querySelector("#meta");
@@ -7,6 +7,7 @@ const image = document.querySelector("#shot");
 const pngButton = document.querySelector("#png");
 const pdfButton = document.querySelector("#pdf");
 const a4Button = document.querySelector("#a4");
+const deleteButton = document.querySelector("#delete");
 
 const id = new URLSearchParams(location.search).get("id");
 let shot = null;
@@ -21,6 +22,7 @@ document.title = t("resultTitle");
 document.querySelector("#png").textContent = t("pngButton");
 document.querySelector("#pdf").textContent = t("pdfOnePage");
 document.querySelector("#a4").textContent = t("pdfA4");
+document.querySelector("#delete").textContent = t("deleteShot");
 document.querySelector(".privacy").textContent = t("privacy");
 image.alt = t("shotAlt");
 status.textContent = t("opening");
@@ -43,7 +45,7 @@ function fail(message) {
   box.innerHTML = `<h1>${t("failedTitle")}</h1><p></p>`;
   box.querySelector("p").textContent = message;
   document.querySelector("main").append(box);
-  for (const button of [pngButton, pdfButton, a4Button]) button.disabled = true;
+  for (const button of [pngButton, pdfButton, a4Button, deleteButton]) button.disabled = true;
 }
 
 async function jpegBytes(source, sx, sy, sw, sh) {
@@ -78,22 +80,17 @@ async function onePagePdf() {
 }
 
 async function a4Pdf() {
-  const pageW = 595.28;
-  const pageH = 841.89;
-  const sliceCss = Math.max(1, Math.floor(bitmap.width * (pageH / pageW)));
   const pages = [];
-  for (let y = 0; y < bitmap.height; y += sliceCss) {
-    const sh = Math.min(sliceCss, bitmap.height - y);
-    const encoded = await jpegBytes(bitmap, 0, y, bitmap.width, sh);
-    const usedH = pageW * (sh / bitmap.width);
-    pages.push({ ...encoded, pageW, pageH: sh === sliceCss ? pageH : usedH });
+  for (const slice of a4Layout(bitmap.width, bitmap.height)) {
+    const encoded = await jpegBytes(bitmap, 0, slice.y, bitmap.width, slice.height);
+    pages.push({ ...encoded, pageW: slice.pageW, pageH: slice.pageH, drawH: slice.drawH });
   }
   return new Blob([buildPdf(pages)], { type: "application/pdf" });
 }
 
 async function withBusy(button, work) {
   const label = button.textContent;
-  for (const node of [pngButton, pdfButton, a4Button]) node.disabled = true;
+  for (const node of [pngButton, pdfButton, a4Button, deleteButton]) node.disabled = true;
   button.textContent = t("preparing");
   try {
     await work();
@@ -102,7 +99,7 @@ async function withBusy(button, work) {
     status.textContent = error?.message || t("saveFailed");
   } finally {
     button.textContent = label;
-    for (const node of [pngButton, pdfButton, a4Button]) node.disabled = false;
+    for (const node of [pngButton, pdfButton, a4Button, deleteButton]) node.disabled = false;
   }
 }
 
@@ -124,6 +121,27 @@ a4Button.addEventListener("click", () => {
   });
 });
 
+deleteButton.addEventListener("click", async () => {
+  deleteButton.disabled = true;
+  try {
+    await deleteShot(id);
+    if (image.src.startsWith("blob:")) URL.revokeObjectURL(image.src);
+    bitmap?.close?.();
+    shot = null;
+    bitmap = null;
+    image.removeAttribute("src");
+    image.hidden = true;
+    meta.textContent = "";
+    status.hidden = false;
+    status.textContent = t("shotDeleted");
+    for (const button of [pngButton, pdfButton, a4Button, deleteButton]) button.disabled = true;
+  } catch (error) {
+    status.hidden = false;
+    status.textContent = error?.message || t("saveFailed");
+    deleteButton.disabled = false;
+  }
+});
+
 if (!id) {
   fail(t("shotMissing"));
 } else {
@@ -141,7 +159,8 @@ if (!id) {
       bitmap = await createImageBitmap(stored.blob);
       const notes = [`${bitmap.width} × ${bitmap.height}`];
       if (stored.scaled) notes.push(t("scaledNote"));
-      if (stored.truncated || stored.partial) notes.push(t("truncatedNote"));
+      if (stored.truncated) notes.push(t("truncatedNote"));
+      if (stored.incomplete) notes.push(t("incompleteNote"));
       meta.textContent = `${stored.title} · ${notes.join(" · ")}`;
       const path = document.querySelector("#capture-path");
       if (path && stored.capture) {
@@ -151,7 +170,7 @@ if (!id) {
       image.src = URL.createObjectURL(stored.blob);
       image.hidden = false;
       status.textContent = t("staysInBrowser");
-      for (const button of [pngButton, pdfButton, a4Button]) button.disabled = false;
+      for (const button of [pngButton, pdfButton, a4Button, deleteButton]) button.disabled = false;
     })
     .catch((error) => {
       fail(error?.message || t("openFailed"));

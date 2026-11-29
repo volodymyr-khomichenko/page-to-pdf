@@ -79,9 +79,21 @@
     "message": "Only the start of the page was captured — it is longer than 30,000 pixels",
     "description": "Shown when a page is cut at the height cap."
   },
+  "incompleteNote": {
+    "message": "The bottom of the page was not reached, so this screenshot may be missing the end.",
+    "description": "Shown when scrolling stopped before the measured end."
+  },
+  "deleteShot": {
+    "message": "Delete",
+    "description": "Delete the screenshot stored in this browser."
+  },
+  "shotDeleted": {
+    "message": "Screenshot deleted from this browser.",
+    "description": "Shown after the local screenshot is deleted."
+  },
   "staysInBrowser": {
-    "message": "The file stays in your browser until you download it.",
-    "description": "Privacy note on the result page."
+    "message": "Saved only in this browser, never uploaded. Up to five recent screenshots stay here until you delete them.",
+    "description": "Privacy note. Matches IndexedDB in the extension, five-shot cap, and the delete button."
   },
   "capturing": {
     "message": "Capturing the page · $SLICE$ of $TOTAL$",
@@ -132,8 +144,12 @@
     "description": "Unsupported page."
   },
   "alreadyBusy": {
-    "message": "This tab is already being captured",
-    "description": "Second capture on the same tab."
+    "message": "A capture is already running. Wait until it finishes.",
+    "description": "A second capture was started while one is in progress."
+  },
+  "wrongTab": {
+    "message": "The capture stopped because another tab became active. Stay on this tab and try again.",
+    "description": "captureVisibleTab would have photographed a different tab."
   },
   "captureInterrupted": {
     "message": "The capture was interrupted. Click the icon again and leave the Chrome bar open until the page is finished.",
