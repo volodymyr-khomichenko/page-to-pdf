@@ -1082,6 +1082,14 @@ async function captureSurface(tabId, info) {
 }
 
 async function scrollStitch(tab, cssHeight, info) {
+  let tracked = tab;
+  if (tracked.windowId == null) tracked = await chrome.tabs.get(tab.id);
+  let switched = false;
+  const onActivated = (activeInfo) => {
+    if (activeInfo.tabId === tracked.id) return;
+    if (tracked.windowId == null || activeInfo.windowId === tracked.windowId) switched = true;
+  };
+  chrome.tabs.onActivated.addListener(onActivated);
   const viewportGuess = Math.max(1, info?.viewportHeight || 800);
   const overlap = captureOverlap(viewportGuess);
   const slices = [];
@@ -1090,69 +1098,75 @@ async function scrollStitch(tab, cssHeight, info) {
   let previousBytes = null;
   let guard = 0;
   let reachable = cssHeight;
-  const total = Math.max(1, Math.ceil(cssHeight / Math.max(1, viewportGuess - overlap)));
-  while (committed < cssHeight - 1 && guard < 80) {
-    guard += 1;
-    throwIfAborted(tab.id);
-    const target = committed === 0 ? 0 : Math.max(0, committed - overlap);
-    await attach(tab.id);
-    let pos;
-    try {
-      await showProgress(tab.id, slices.length + 1, total);
-      const settled = await settleScroll(tab.id, target);
-      if (committed > 0) {
-        const report = await hideForSlice(tab.id);
-        hidden.push(report?.count || 0);
-      } else {
-        hidden.push(0);
-      }
-      await waitForSlice(tab.id);
-      pos = {
-        y: settled.inner ? settled.scrollTop : settled.scrollY,
-        viewport: settled.viewport,
-        height: Math.min(cssHeight, settled.maxScroll + settled.viewport),
-      };
-      await concealProgress(tab.id);
-    } finally {
-      await detach(tab.id);
-    }
-    const docEnd = Math.min(pos.height, pos.y + pos.viewport);
-    reachable = pos.height;
-    if (committed > 0 && docEnd <= committed + 1) break;
-    await sleep(90);
-    const bytes = await captureThisTab(tab);
-    if (!previousBytes) {
-      const keep = Math.max(1, docEnd - pos.y);
-      const first = await cropSlice(bytes, 0, keep, pos.viewport);
-      slices.push(first);
-      previousBytes = first;
-      committed = pos.y + keep;
-      continue;
-    }
-    const joined = await joinFrame(previousBytes, bytes, committed - pos.y, pos.viewport, overlap);
-    if (joined.height < 2) break;
-    if (joined.prevOut !== previousBytes) slices[slices.length - 1] = joined.prevOut;
-    slices.push(joined.rows);
-    previousBytes = bytes;
-    committed = docEnd;
-  }
-  if (!slices.length) throw new Error(t("stitchFailed"));
-  await attach(tab.id);
   try {
-    await showProgress(tab.id, slices.length, slices.length, "finish");
-  } catch {
-    /* the tab may already be gone */
+    const total = Math.max(1, Math.ceil(cssHeight / Math.max(1, viewportGuess - overlap)));
+    while (committed < cssHeight - 1 && guard < 80) {
+      guard += 1;
+      if (switched) throw new Error(t("wrongTab"));
+      throwIfAborted(tracked.id);
+      const target = committed === 0 ? 0 : Math.max(0, committed - overlap);
+      await attach(tracked.id);
+      let pos;
+      try {
+        await showProgress(tracked.id, slices.length + 1, total);
+        const settled = await settleScroll(tracked.id, target);
+        if (committed > 0) {
+          const report = await hideForSlice(tracked.id);
+          hidden.push(report?.count || 0);
+        } else {
+          hidden.push(0);
+        }
+        await waitForSlice(tracked.id);
+        pos = {
+          y: settled.inner ? settled.scrollTop : settled.scrollY,
+          viewport: settled.viewport,
+          height: Math.min(cssHeight, settled.maxScroll + settled.viewport),
+        };
+        await concealProgress(tracked.id);
+      } finally {
+        await detach(tracked.id);
+      }
+      const docEnd = Math.min(pos.height, pos.y + pos.viewport);
+      reachable = pos.height;
+      if (committed > 0 && docEnd <= committed + 1) break;
+      await sleep(90);
+      if (switched) throw new Error(t("wrongTab"));
+      const bytes = await captureThisTab(tracked);
+      if (!previousBytes) {
+        const keep = Math.max(1, docEnd - pos.y);
+        const first = await cropSlice(bytes, 0, keep, pos.viewport);
+        slices.push(first);
+        previousBytes = first;
+        committed = pos.y + keep;
+        continue;
+      }
+      const joined = await joinFrame(previousBytes, bytes, committed - pos.y, pos.viewport, overlap);
+      if (joined.height < 2) break;
+      if (joined.prevOut !== previousBytes) slices[slices.length - 1] = joined.prevOut;
+      slices.push(joined.rows);
+      previousBytes = bytes;
+      committed = docEnd;
+    }
+    if (!slices.length) throw new Error(t("stitchFailed"));
+    await attach(tracked.id);
+    try {
+      await showProgress(tracked.id, slices.length, slices.length, "finish");
+    } catch {
+      /* the tab may already be gone */
+    }
+    const image = await shotToPng(slices);
+    await clearProgress(tracked.id).catch(() => {});
+    await detach(tracked.id);
+    return {
+      image,
+      hidden,
+      slices: slices.length,
+      path: "scroll-stitch",
+      incomplete: captureIsIncomplete(committed, reachable),
+    };
+  } finally {
+    chrome.tabs.onActivated.removeListener(onActivated);
   }
-  const image = await shotToPng(slices);
-  await clearProgress(tab.id).catch(() => {});
-  await detach(tab.id);
-  return {
-    image,
-    hidden,
-    slices: slices.length,
-    path: "scroll-stitch",
-    incomplete: captureIsIncomplete(committed, reachable),
-  };
 }
 
 async function openResult(id) {
@@ -1164,16 +1178,17 @@ async function openResult(id) {
 async function capture(tab) {
   if (!tab?.id) throw new Error(t("noTab"));
   if (captureLock) throw new Error(t("alreadyBusy"));
-  captureLock = tab.id;
-  aborted.delete(tab.id);
-  startKeepAlive();
-  await chrome.action.setBadgeBackgroundColor({ tabId: tab.id, color: "#2449D8" });
-  await chrome.action.setBadgeText({ tabId: tab.id, text: "…" });
+  const tabId = tab.id;
   let prepared = false;
   try {
+    captureLock = tabId;
+    aborted.delete(tabId);
+    startKeepAlive();
+    await chrome.action.setBadgeBackgroundColor({ tabId, color: "#2449D8" }).catch(() => {});
+    await chrome.action.setBadgeText({ tabId, text: "…" }).catch(() => {});
     if (!tab.url && !tab.pendingUrl) {
       try {
-        tab = await chrome.tabs.get(tab.id);
+        tab = await chrome.tabs.get(tabId);
       } catch {
         /* the click already identified the tab */
       }
@@ -1181,11 +1196,11 @@ async function capture(tab) {
     if (blockedUrl(tab.url || tab.pendingUrl || "")) {
       throw new Error(t("blockedPage"));
     }
-    throwIfAborted(tab.id);
-    await attach(tab.id);
+    throwIfAborted(tabId);
+    await attach(tabId);
     prepared = true;
-    await showProgress(tab.id, 1, 1, "prepare");
-    const info = await evaluate(tab.id, preparePage, [viewportArea, chooseScrollMode]);
+    await showProgress(tabId, 1, 1, "prepare");
+    const info = await evaluate(tabId, preparePage, [viewportArea, chooseScrollMode]);
     const started = Date.now();
     console.info(
       "[page-to-pdf] page",
@@ -1198,21 +1213,21 @@ async function capture(tab) {
     );
     let shot = null;
     try {
-      await send(tab.id, "Page.enable");
-      throwIfAborted(tab.id);
+      await send(tabId, "Page.enable");
+      throwIfAborted(tabId);
       if (info.scrollMode === "viewport") {
-        await showProgress(tab.id, 1, 1);
-        await concealProgress(tab.id);
-        const tile = await grabViewport(tab.id);
-        await clearProgress(tab.id);
+        await showProgress(tabId, 1, 1);
+        await concealProgress(tabId);
+        const tile = await grabViewport(tabId);
+        await clearProgress(tabId);
         shot = { image: await shotToPng([tile]), hidden: [0], slices: 1, path: "viewport", incomplete: false };
       } else if (info.scrollMode === "inner") {
-        shot = await captureInner(tab.id, info);
+        shot = await captureInner(tabId, info);
       } else {
-        shot = await captureSurface(tab.id, info);
+        shot = await captureSurface(tabId, info);
       }
     } finally {
-      await detach(tab.id);
+      await detach(tabId);
     }
     if (!shot) shot = await scrollStitch(tab, info.cssHeight, info);
     const image = shot.image;
@@ -1243,16 +1258,16 @@ async function capture(tab) {
   } finally {
     if (prepared) {
       try {
-        await restore(tab.id);
+        await restore(tabId);
       } catch {
         /* page may have closed */
       }
     }
-    if (captureLock === tab.id) captureLock = 0;
-    aborted.delete(tab.id);
+    if (captureLock === tabId) captureLock = 0;
+    aborted.delete(tabId);
     stopKeepAlive();
-    chrome.action.setBadgeText({ tabId: tab.id, text: "" }).catch(() => {});
-    chrome.action.setTitle({ tabId: tab.id, title: t("actionTitle") }).catch(() => {});
+    chrome.action.setBadgeText({ tabId, text: "" }).catch(() => {});
+    chrome.action.setTitle({ tabId, title: t("actionTitle") }).catch(() => {});
   }
 }
 
@@ -1298,6 +1313,7 @@ async function assertOwnTab(tab) {
 
 globalThis.__capture = capture;
 globalThis.__assertOwnTab = assertOwnTab;
+globalThis.__captureVisible = captureThisTab;
 
 chrome.action.onClicked.addListener((tab) => {
   capture(tab).catch(async (error) => {

@@ -2,6 +2,29 @@ const encoder = new TextEncoder();
 
 export const A4 = { width: 595.28, height: 841.89 };
 
+/** One canvas above this size can crash the tab while a single-page PDF is encoded. */
+export const ONE_PAGE_PDF_LIMIT = { maxEdge: 8192, maxPixels: 8_000_000 };
+
+/** Largest JPEG that stays inside the one-page PDF budget, keeping the aspect ratio. */
+export function fitOnePageImage(width, height) {
+  const srcW = Math.max(1, Math.round(width));
+  const srcH = Math.max(1, Math.round(height));
+  let scale = 1;
+  if (srcW > ONE_PAGE_PDF_LIMIT.maxEdge) scale = ONE_PAGE_PDF_LIMIT.maxEdge / srcW;
+  if (srcH * scale > ONE_PAGE_PDF_LIMIT.maxEdge) scale = Math.min(scale, ONE_PAGE_PDF_LIMIT.maxEdge / srcH);
+  if (srcW * srcH * scale * scale > ONE_PAGE_PDF_LIMIT.maxPixels) {
+    scale = Math.min(scale, Math.sqrt(ONE_PAGE_PDF_LIMIT.maxPixels / (srcW * srcH)));
+  }
+  let outW = Math.max(1, Math.floor(srcW * scale));
+  let outH = Math.max(1, Math.floor(srcH * scale));
+  if (outW * outH > ONE_PAGE_PDF_LIMIT.maxPixels) {
+    const again = Math.sqrt(ONE_PAGE_PDF_LIMIT.maxPixels / (outW * outH));
+    outW = Math.max(1, Math.floor(outW * again));
+    outH = Math.max(1, Math.floor(outH * again));
+  }
+  return { width: outW, height: outH, scaled: outW !== srcW || outH !== srcH };
+}
+
 function fmt(n) {
   return (Math.round(n * 100) / 100).toString();
 }

@@ -1,4 +1,4 @@
-import { buildPdf, a4Layout } from "./pdf.js";
+import { buildPdf, a4Layout, fitOnePageImage } from "./pdf.js";
 import { deleteShot, getShot } from "./idb.js";
 
 const status = document.querySelector("#status");
@@ -48,10 +48,10 @@ function fail(message) {
   for (const button of [pngButton, pdfButton, a4Button, deleteButton]) button.disabled = true;
 }
 
-async function jpegBytes(source, sx, sy, sw, sh) {
+async function jpegBytes(source, sx, sy, sw, sh, destW = sw, destH = sh) {
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(sw));
-  canvas.height = Math.max(1, Math.round(sh));
+  canvas.width = Math.max(1, Math.round(destW));
+  canvas.height = Math.max(1, Math.round(destH));
   const ctx = canvas.getContext("2d", { alpha: false });
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -68,15 +68,19 @@ async function jpegBytes(source, sx, sy, sw, sh) {
 async function onePagePdf() {
   const pageW = 595.28;
   let pageH = (pageW * bitmap.height) / bitmap.width;
+  let narrow = pageW;
   if (pageH > 14400) {
     const fit = 14400 / pageH;
     pageH = 14400;
-    const narrow = pageW * fit;
-    const encoded = await jpegBytes(bitmap, 0, 0, bitmap.width, bitmap.height);
-    return new Blob([buildPdf([{ ...encoded, pageW: narrow, pageH }])], { type: "application/pdf" });
+    narrow = pageW * fit;
   }
-  const encoded = await jpegBytes(bitmap, 0, 0, bitmap.width, bitmap.height);
-  return new Blob([buildPdf([{ ...encoded, pageW, pageH }])], { type: "application/pdf" });
+  const fitted = fitOnePageImage(bitmap.width, bitmap.height);
+  const encoded = await jpegBytes(bitmap, 0, 0, bitmap.width, bitmap.height, fitted.width, fitted.height);
+  if (fitted.scaled) {
+    status.hidden = false;
+    status.textContent = t("pdfScaled");
+  }
+  return new Blob([buildPdf([{ ...encoded, pageW: narrow, pageH }])], { type: "application/pdf" });
 }
 
 async function a4Pdf() {

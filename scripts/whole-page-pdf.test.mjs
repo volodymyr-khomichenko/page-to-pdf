@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { A4, a4Layout, buildPdf } from "../extension/pdf.js";
+import { A4, a4Layout, buildPdf, fitOnePageImage, ONE_PAGE_PDF_LIMIT } from "../extension/pdf.js";
 import { captureIsIncomplete, isForeignTab } from "../extension/capture-rules.js";
 
 const jpeg = Buffer.from(
@@ -62,6 +62,17 @@ test("every A4 sheet uses the same page size, including the last short one", () 
   }
   const drawY = (Math.round((A4.height - last.drawH) * 100) / 100).toString();
   assert.ok(pdf.includes(`0 ${drawY} cm`), pdf.slice(pdf.indexOf("cm") - 40, pdf.indexOf("cm") + 2));
+});
+
+test("a one-page PDF image stays inside the safe pixel budget", () => {
+  const huge = fitOnePageImage(1440, 32768);
+  assert.ok(huge.width <= ONE_PAGE_PDF_LIMIT.maxEdge);
+  assert.ok(huge.height <= ONE_PAGE_PDF_LIMIT.maxEdge);
+  assert.ok(huge.width * huge.height <= ONE_PAGE_PDF_LIMIT.maxPixels);
+  assert.equal(huge.scaled, true);
+  assert.ok(Math.abs(huge.width / huge.height - 1440 / 32768) < 0.01);
+  const small = fitOnePageImage(800, 600);
+  assert.deepEqual(small, { width: 800, height: 600, scaled: false });
 });
 
 test("a capture is incomplete only when the measured end was not reached", () => {

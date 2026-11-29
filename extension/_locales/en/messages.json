@@ -92,8 +92,12 @@
     "description": "Shown after the local screenshot is deleted."
   },
   "staysInBrowser": {
-    "message": "Saved only in this browser, never uploaded. Up to five recent screenshots stay here until you delete them.",
-    "description": "Privacy note. Matches IndexedDB in the extension, five-shot cap, and the delete button."
+    "message": "Stored only on this computer, never uploaded. The five most recent screenshots stay in this browser until you delete them.",
+    "description": "Privacy note. Five local screenshots, delete button, nothing uploaded."
+  },
+  "pdfScaled": {
+    "message": "The one-page PDF was scaled down so a very tall page would not crash the browser.",
+    "description": "Shown when the single-page PDF image is reduced to a safe size."
   },
   "capturing": {
     "message": "Capturing the page · $SLICE$ of $TOTAL$",

@@ -31,6 +31,7 @@ export type LandingCopy = {
   limitsTitle: string;
   limits: { title: string; text: string }[];
   previewTitle: string;
+  privacyNote: string;
 };
 
 export const englishCopy: LandingCopy = {
@@ -41,7 +42,7 @@ export const englishCopy: LandingCopy = {
     "Capture a logged-in dashboard or private page as PNG or PDF, then give the file to an AI.",
   cta: "Add to Chrome",
   download: "Download page-to-pdf.zip",
-  version: "Version 1.0.21.",
+  version: "Version 1.0.22.",
   storeNote: "Chrome Web Store, or the zip while the listing is not up yet.",
   installLabel: "How to use",
   steps: [
@@ -82,6 +83,8 @@ export const englishCopy: LandingCopy = {
     },
   ],
   previewTitle: "Dashboard",
+  privacyNote:
+    "Screenshots are stored only in this browser. The five most recent stay until you delete them on the result page. Nothing is uploaded.",
 };
 
 export const ukrainianCopy: LandingCopy = {
@@ -92,7 +95,7 @@ export const ukrainianCopy: LandingCopy = {
     "Знімає сторінку, яку не витягнеш публічно: кабінет, аналітику, адмінку. PDF або PNG можна одразу дати в AI.",
   cta: "Додати в Chrome",
   download: "Скачати page-to-pdf.zip",
-  version: "Версія 1.0.21.",
+  version: "Версія 1.0.22.",
   storeNote: "Chrome Web Store або архів, поки картки в магазині ще немає.",
   installLabel: "Як користуватися",
   steps: [
@@ -133,6 +136,8 @@ export const ukrainianCopy: LandingCopy = {
     },
   ],
   previewTitle: "Кабінет",
+  privacyNote:
+    "Знімки зберігаються лише в цьому браузері. П’ять останніх лишаються, поки ви не видалите їх на сторінці результату. Нічого не відправляється.",
 };
 
 const SITE = "https://page-to-pdf-screenshot.vercel.app";
@@ -247,6 +252,7 @@ export function LandingPage({ copy }: { copy: LandingCopy }) {
           >
             Privacy policy
           </a>
+          <p className="mt-3 max-w-3xl leading-relaxed text-muted">{copy.privacyNote}</p>
         </footer>
       </main>
     </div>
