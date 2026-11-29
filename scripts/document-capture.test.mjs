@@ -117,6 +117,7 @@ test("document stitch keeps each feed row once and the fixed header only at the 
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       ctx.drawImage(bitmap, 0, 0);
       const height = bitmap.height;
+      const bitmapWidth = bitmap.width;
       bitmap.close();
       let orange = 0;
       let orangeRuns = 0;
@@ -164,11 +165,40 @@ test("document stitch keeps each feed row once and the fixed header only at the 
         }
       }
       close();
-      return { orange, orangeRuns, hits };
+      const runs = (x, rgb) => {
+        let count = 0;
+        let inside = false;
+        let length = 0;
+        const finish = () => {
+          if (inside && length >= 8) count += 1;
+          inside = false;
+          length = 0;
+        };
+        for (let y = 0; y < height; y += 1) {
+          const pixel = ctx.getImageData(x, y, 1, 1).data;
+          const hit =
+            Math.abs(pixel[0] - rgb[0]) + Math.abs(pixel[1] - rgb[1]) + Math.abs(pixel[2] - rgb[2]) <= 36;
+          if (hit) {
+            inside = true;
+            length += 1;
+          } else finish();
+        }
+        finish();
+        return count;
+      };
+      return {
+        orange,
+        orangeRuns,
+        hits,
+        totop: runs(Math.round(bitmapWidth / 2), [154, 160, 166]),
+        chat: runs(bitmapWidth - 40, [0, 187, 119]),
+      };
     }, captured.id);
     assert.equal(report.orangeRuns, 1, "fixed header repeated down the page");
     assert.ok(report.orange >= 80 && report.orange <= 92, `header band ${report.orange}px`);
     assert.deepEqual(report.hits, Array.from({ length: 40 }, () => 1));
+    assert.equal(report.totop, 1, "back-to-top button repeated");
+    assert.equal(report.chat, 1, "chat widget repeated");
   } finally {
     if (browser) await browser.close().catch(() => {});
     server.closeAllConnections?.();

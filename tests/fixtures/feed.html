@@ -5,6 +5,8 @@
 <style>
   html,body{margin:0;background:#fff}
   header{position:fixed;top:0;left:0;right:0;height:86px;background:#FF6154;z-index:20}
+  #totop{position:fixed;left:50%;bottom:28px;width:56px;height:56px;margin:0;padding:0;border:0;border-radius:28px;background:#9aa0a6;transform:translateX(-50%);z-index:30}
+  #chat{position:fixed;right:18px;bottom:24px;width:64px;height:64px;border-radius:32px;background:#00bb77;z-index:30}
   .wrap{padding:86px 24px 0;display:flex;gap:24px}
   main{width:900px}
   aside{width:280px}
@@ -15,6 +17,8 @@
 </head>
 <body>
   <header id="bar"></header>
+  <button id="totop" type="button" aria-label="Back to top"></button>
+  <div id="chat"></div>
   <div class="wrap">
     <main id="list"></main>
     <aside><div class="box"></div><div class="box"></div></aside>

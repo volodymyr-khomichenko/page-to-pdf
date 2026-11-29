@@ -406,6 +406,34 @@ export async function hideOverlays() {
     for (const el of seen) consider(el, false);
   }
 
+  // Fixed and stuck widgets (back-to-top, chat) paint into every screen.
+  // Hide them after the first slice so each appears once.
+  const pinned = [];
+  const walk = (root) => {
+    if (!root?.querySelectorAll) return;
+    for (const el of root.querySelectorAll("*")) {
+      pinned.push(el);
+      if (el.shadowRoot) walk(el.shadowRoot);
+    }
+  };
+  walk(document);
+  for (const el of pinned) {
+    if (!el || el.id === "wp-progress" || el.closest?.("#wp-progress")) continue;
+    const cs = getComputedStyle(el);
+    if (cs.position !== "fixed" && cs.position !== "sticky") continue;
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 12 || rect.height < 12) continue;
+    if (rect.bottom < 4 || rect.top > vh - 4 || rect.right < 4 || rect.left > vw - 4) continue;
+    if (rect.width * rect.height > vw * vh * 0.62) continue;
+    if (cs.position === "sticky") {
+      const stuckTop = rect.top <= 6 && rect.height <= 200;
+      const stuckBottom = rect.bottom >= vh - 6 && rect.height <= 200 && rect.top > vh * 0.45;
+      if (!stuckTop && !stuckBottom) continue;
+    }
+    mark(el, false);
+  }
+
   return { count: names.length, names: names.slice(0, 16), span: content };
 }
 
