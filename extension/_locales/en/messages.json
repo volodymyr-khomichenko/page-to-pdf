@@ -92,8 +92,20 @@
     "description": "Shown after the local screenshot is deleted."
   },
   "staysInBrowser": {
-    "message": "Stored only on this computer, never uploaded. The five most recent screenshots stay in this browser until you delete them.",
-    "description": "Privacy note. Five local screenshots, delete button, nothing uploaded."
+    "message": "Stored only on this computer, never uploaded. The five most recent screenshots stay in this browser until you delete them. Share to AI copies the image to the clipboard and opens the site; it is sent only if you paste it.",
+    "description": "Privacy note. Five local screenshots, delete, and clipboard share."
+  },
+  "shareTitle": {
+    "message": "Share to AI",
+    "description": "Label for the buttons that copy the screenshot and open an AI chat."
+  },
+  "shareCopied": {
+    "message": "Screenshot copied. Open your chat and paste with Ctrl+V or Cmd+V.",
+    "description": "Shown after the PNG is on the clipboard. Covers Windows and macOS."
+  },
+  "shareFailed": {
+    "message": "Could not copy the screenshot. The PNG was downloaded instead. Add that file in the chat.",
+    "description": "Clipboard write failed, so the existing PNG download is the fallback."
   },
   "pdfScaled": {
     "message": "The one-page PDF was scaled down so a very tall page would not crash the browser.",

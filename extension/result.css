@@ -103,6 +103,30 @@ button.quiet {
 
 button.quiet:not(:disabled):hover { filter: none; background: #f3f4f6; }
 
+.share {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.share-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+button.secondary {
+  background: var(--card);
+  color: var(--stamp);
+  border: 1px solid var(--stamp);
+}
+
+button.secondary:not(:disabled):hover { filter: none; background: #f3f4f6; }
+
 main {
   padding: 24px 16px 48px;
 }

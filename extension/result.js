@@ -8,6 +8,16 @@ const pngButton = document.querySelector("#png");
 const pdfButton = document.querySelector("#pdf");
 const a4Button = document.querySelector("#a4");
 const deleteButton = document.querySelector("#delete");
+const shareLabel = document.querySelector("#share-label");
+const shareButtons = [...document.querySelectorAll("[data-ai]")];
+const controls = [pngButton, pdfButton, a4Button, deleteButton, ...shareButtons];
+
+const AI_PAGES = {
+  chatgpt: "https://chatgpt.com/",
+  gemini: "https://gemini.google.com/",
+  grok: "https://grok.com/",
+  claude: "https://claude.ai/",
+};
 
 const id = new URLSearchParams(location.search).get("id");
 let shot = null;
@@ -24,6 +34,7 @@ document.querySelector("#pdf").textContent = t("pdfOnePage");
 document.querySelector("#a4").textContent = t("pdfA4");
 document.querySelector("#delete").textContent = t("deleteShot");
 document.querySelector(".privacy").textContent = t("privacy");
+shareLabel.textContent = t("shareTitle");
 image.alt = t("shotAlt");
 status.textContent = t("opening");
 
@@ -45,7 +56,7 @@ function fail(message) {
   box.innerHTML = `<h1>${t("failedTitle")}</h1><p></p>`;
   box.querySelector("p").textContent = message;
   document.querySelector("main").append(box);
-  for (const button of [pngButton, pdfButton, a4Button, deleteButton]) button.disabled = true;
+  for (const button of controls) button.disabled = true;
 }
 
 async function jpegBytes(source, sx, sy, sw, sh, destW = sw, destH = sh) {
@@ -94,7 +105,7 @@ async function a4Pdf() {
 
 async function withBusy(button, work) {
   const label = button.textContent;
-  for (const node of [pngButton, pdfButton, a4Button, deleteButton]) node.disabled = true;
+  for (const node of controls) node.disabled = true;
   button.textContent = t("preparing");
   try {
     await work();
@@ -103,8 +114,51 @@ async function withBusy(button, work) {
     status.textContent = error?.message || t("saveFailed");
   } finally {
     button.textContent = label;
-    for (const node of [pngButton, pdfButton, a4Button, deleteButton]) node.disabled = false;
+    if (shot) for (const node of controls) node.disabled = false;
   }
+}
+
+async function copyPng(blob) {
+  const png = new Blob([await blob.arrayBuffer()], { type: "image/png" });
+  if (!navigator.clipboard?.write || typeof ClipboardItem !== "function") throw new Error("clipboard");
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+}
+
+async function shareTo(url) {
+  for (const node of shareButtons) node.disabled = true;
+  let copied = false;
+  try {
+    window.focus();
+    await Promise.race([
+      copyPng(shot.blob),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("clipboard")), 12000)),
+    ]);
+    copied = true;
+    status.hidden = false;
+    status.textContent = t("shareCopied");
+    await chrome.tabs.create({ url });
+  } catch {
+    if (!copied) {
+      status.hidden = false;
+      status.textContent = t("shareFailed");
+      downloadBlob(shot.blob, `${shot.title}.png`);
+      try {
+        await chrome.tabs.create({ url });
+      } catch {
+        /* the site can still be opened by hand */
+      }
+    }
+  } finally {
+    if (shot) for (const node of shareButtons) node.disabled = false;
+  }
+}
+
+for (const button of shareButtons) {
+  button.addEventListener("click", () => {
+    const url = AI_PAGES[button.dataset.ai];
+    if (!shot || !url) return;
+    shareTo(url);
+  });
 }
 
 pngButton.addEventListener("click", () => {
@@ -138,7 +192,7 @@ deleteButton.addEventListener("click", async () => {
     meta.textContent = "";
     status.hidden = false;
     status.textContent = t("shotDeleted");
-    for (const button of [pngButton, pdfButton, a4Button, deleteButton]) button.disabled = true;
+    for (const button of controls) button.disabled = true;
   } catch (error) {
     status.hidden = false;
     status.textContent = error?.message || t("saveFailed");
@@ -174,7 +228,7 @@ if (!id) {
       image.src = URL.createObjectURL(stored.blob);
       image.hidden = false;
       status.textContent = t("staysInBrowser");
-      for (const button of [pngButton, pdfButton, a4Button, deleteButton]) button.disabled = false;
+      for (const button of controls) button.disabled = false;
     })
     .catch((error) => {
       fail(error?.message || t("openFailed"));
