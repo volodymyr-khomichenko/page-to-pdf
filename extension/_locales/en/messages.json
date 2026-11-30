@@ -24,15 +24,19 @@
     "description": "Link label."
   },
   "pngButton": {
-    "message": "PNG",
-    "description": "Download PNG."
+    "message": "Download",
+    "description": "Download the original PNG."
+  },
+  "copyPng": {
+    "message": "Copy",
+    "description": "Copy the original PNG to the clipboard."
   },
   "pdfOnePage": {
-    "message": "PDF — one page",
+    "message": "One page",
     "description": "Download a single-page PDF."
   },
   "pdfA4": {
-    "message": "PDF — A4 pages",
+    "message": "A4",
     "description": "Download an A4 PDF."
   },
   "opening": {
@@ -92,20 +96,24 @@
     "description": "Shown after the local screenshot is deleted."
   },
   "staysInBrowser": {
-    "message": "Stored only on this computer, never uploaded. The five most recent screenshots stay in this browser until you delete them. Share to AI copies the image to the clipboard and opens the site; it is sent only if you paste it.",
-    "description": "Privacy note. Five local screenshots, delete, and clipboard share."
+    "message": "Stored only on this computer, never uploaded. The five most recent screenshots stay in this browser until you delete them. Copy and Share to AI put the image on the clipboard; it is sent only if you paste it.",
+    "description": "Privacy note. Five local screenshots, delete, and clipboard copy."
   },
   "shareTitle": {
     "message": "Share to AI",
     "description": "Label for the buttons that copy the screenshot and open an AI chat."
   },
-  "shareCopied": {
-    "message": "Screenshot copied. Open your chat and paste with Ctrl+V or Cmd+V.",
-    "description": "Shown after the PNG is on the clipboard. Covers Windows and macOS."
+  "shareHint": {
+    "message": "Choose AI, open a chat and paste with",
+    "description": "Sits beside the keyboard shortcuts Ctrl+V and Command+V."
+  },
+  "copied": {
+    "message": "Copied to clipboard.",
+    "description": "Shown after Copy or Share puts the PNG on the clipboard."
   },
   "shareFailed": {
-    "message": "Could not copy the screenshot. The PNG was downloaded instead. Add that file in the chat.",
-    "description": "Clipboard write failed, so the existing PNG download is the fallback."
+    "message": "Could not copy the screenshot. Download the PNG and add that file in the chat.",
+    "description": "Clipboard failed. The person downloads the PNG themselves."
   },
   "pdfScaled": {
     "message": "The one-page PDF was scaled down so a very tall page would not crash the browser.",

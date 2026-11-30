@@ -5,12 +5,14 @@ const status = document.querySelector("#status");
 const meta = document.querySelector("#meta");
 const image = document.querySelector("#shot");
 const pngButton = document.querySelector("#png");
+const copyButton = document.querySelector("#copy");
 const pdfButton = document.querySelector("#pdf");
 const a4Button = document.querySelector("#a4");
 const deleteButton = document.querySelector("#delete");
 const shareLabel = document.querySelector("#share-label");
+const shareHint = document.querySelector("#share-hint");
 const shareButtons = [...document.querySelectorAll("[data-ai]")];
-const controls = [pngButton, pdfButton, a4Button, deleteButton, ...shareButtons];
+const controls = [pngButton, copyButton, pdfButton, a4Button, deleteButton, ...shareButtons];
 
 const AI_PAGES = {
   chatgpt: "https://chatgpt.com/",
@@ -29,12 +31,18 @@ function t(key) {
 
 document.documentElement.lang = chrome.i18n.getUILanguage() || "en";
 document.title = t("resultTitle");
-document.querySelector("#png").textContent = t("pngButton");
-document.querySelector("#pdf").textContent = t("pdfOnePage");
-document.querySelector("#a4").textContent = t("pdfA4");
+for (const [selector, key] of [
+  ["#png", "pngButton"],
+  ["#copy", "copyPng"],
+  ["#pdf", "pdfOnePage"],
+  ["#a4", "pdfA4"],
+]) {
+  document.querySelector(`${selector} .label`).textContent = t(key);
+}
 document.querySelector("#delete").textContent = t("deleteShot");
 document.querySelector(".privacy").textContent = t("privacy");
 shareLabel.textContent = t("shareTitle");
+shareHint.textContent = t("shareHint");
 image.alt = t("shotAlt");
 status.textContent = t("opening");
 
@@ -104,16 +112,17 @@ async function a4Pdf() {
 }
 
 async function withBusy(button, work) {
-  const label = button.textContent;
+  const label = button.querySelector(".label") || button;
+  const previous = label.textContent;
   for (const node of controls) node.disabled = true;
-  button.textContent = t("preparing");
+  label.textContent = t("preparing");
   try {
     await work();
   } catch (error) {
     status.hidden = false;
     status.textContent = error?.message || t("saveFailed");
   } finally {
-    button.textContent = label;
+    label.textContent = previous;
     if (shot) for (const node of controls) node.disabled = false;
   }
 }
@@ -135,18 +144,12 @@ async function shareTo(url) {
     ]);
     copied = true;
     status.hidden = false;
-    status.textContent = t("shareCopied");
+    status.textContent = t("copied");
     await chrome.tabs.create({ url });
   } catch {
     if (!copied) {
       status.hidden = false;
       status.textContent = t("shareFailed");
-      downloadBlob(shot.blob, `${shot.title}.png`);
-      try {
-        await chrome.tabs.create({ url });
-      } catch {
-        /* the site can still be opened by hand */
-      }
     }
   } finally {
     if (shot) for (const node of shareButtons) node.disabled = false;
@@ -160,6 +163,22 @@ for (const button of shareButtons) {
     shareTo(url);
   });
 }
+
+copyButton.addEventListener("click", async () => {
+  if (!shot) return;
+  copyButton.disabled = true;
+  try {
+    window.focus();
+    await copyPng(shot.blob);
+    status.hidden = false;
+    status.textContent = t("copied");
+  } catch {
+    status.hidden = false;
+    status.textContent = t("shareFailed");
+  } finally {
+    if (shot) copyButton.disabled = false;
+  }
+});
 
 pngButton.addEventListener("click", () => {
   withBusy(pngButton, async () => {

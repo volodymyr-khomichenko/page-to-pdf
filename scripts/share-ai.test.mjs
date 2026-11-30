@@ -106,13 +106,56 @@ test("share to AI copies the original PNG and opens the chat", { timeout: 120000
     const before = await page.$eval("#status", (node) => node.textContent);
     assert.match(before, /clipboard/i);
 
+    await page.setViewport({ width: 1280, height: 800 });
+    const wide = await page.evaluate(() => {
+      const bar = document.querySelector(".toolbar").getBoundingClientRect();
+      const button = document.querySelector("#copy").getBoundingClientRect();
+      const label = parseFloat(getComputedStyle(document.querySelector(".group-label")).fontSize);
+      const icon = document.querySelector("[data-ai=chatgpt] img").getBoundingClientRect();
+      const hint = document.querySelector(".hint").textContent;
+      const grokRight = document.querySelector("[data-ai=grok]").getBoundingClientRect().right;
+      return { height: bar.height, button: button.height, label, icon: icon.width, hint, groups: document.querySelectorAll(".divider").length, grokRight, width: window.innerWidth };
+    });
+    assert.ok(wide.height <= 72, `toolbar ${wide.height}px`);
+    assert.ok(wide.button >= 28 && wide.button <= 32, `button ${wide.button}`);
+    assert.ok(wide.label >= 11 && wide.label <= 12);
+    assert.ok(wide.icon >= 14 && wide.icon <= 16);
+    assert.equal(wide.groups, 2);
+    assert.ok(wide.grokRight <= wide.width + 1, `Grok ends at ${wide.grokRight} of ${wide.width}`);
+    assert.match(wide.hint, /Choose AI, open a chat and paste with/);
+    assert.match(wide.hint, /Ctrl/);
+    assert.match(wide.hint, /⌘/);
+    await page.setViewport({ width: 390, height: 844 });
+    const narrow = await page.evaluate(() => document.querySelector(".toolbar").getBoundingClientRect().height);
+    assert.ok(narrow > 32, `narrow toolbar ${narrow}`);
+    await page.setViewport({ width: 1280, height: 800 });
+    report.push(`layout: ${wide.height}px toolbar, buttons ${wide.button}px, narrow ${narrow}px`);
+
+    const filesBeforeCopy = new Set(fs.readdirSync(downloadDir));
+    const tabsBeforeCopy = (await browser.pages()).length;
+    await page.click("#copy");
+    await page.waitForFunction(() => document.querySelector("#status")?.textContent === "Copied to clipboard.", { timeout: 15000 });
+    const copied = await page.evaluate(async () => {
+      const items = await navigator.clipboard.read();
+      const blob = await items.find((item) => item.types.includes("image/png")).getType("image/png");
+      const bitmap = await createImageBitmap(blob);
+      const size = { width: bitmap.width, height: bitmap.height };
+      bitmap.close();
+      return size;
+    });
+    assert.equal(copied.width, small.width);
+    assert.equal(copied.height, small.height);
+    assert.equal((await browser.pages()).length, tabsBeforeCopy);
+    assert.equal(fs.readdirSync(downloadDir).filter((name) => !filesBeforeCopy.has(name)).length, 0);
+    report.push("copy-png: clipboard only, no download, no tab");
+
     for (const [name, url] of services) {
       await page.bringToFront();
       await page.click("#share-label");
       await page.click(`[data-ai=${name}]`);
       try {
         await page.waitForFunction(
-          () => /Ctrl\+V or Cmd\+V|downloaded instead/.test(document.querySelector("#status")?.textContent || ""),
+          () => document.querySelector("#status")?.textContent === "Copied to clipboard.",
           { timeout: 25000 },
         );
       } catch (error) {
@@ -150,7 +193,7 @@ test("share to AI copies the original PNG and opens the chat", { timeout: 120000
         bitmap.close();
         return result;
       });
-      assert.equal(status, "Screenshot copied. Open your chat and paste with Ctrl+V or Cmd+V.");
+      assert.equal(status, "Copied to clipboard.");
       assert.equal(pasted.type, "image/png");
       assert.equal(pasted.width, small.width);
       assert.equal(pasted.height, small.height);
@@ -159,37 +202,46 @@ test("share to AI copies the original PNG and opens the chat", { timeout: 120000
       report.push(`${name}: clipboard ${pasted.width}x${pasted.height} image/png ${pasted.bytes}B, tab ${opened}`);
     }
 
+    async function download(selector) {
+      const before = new Set(fs.readdirSync(downloadDir));
+      await page.click(selector);
+      const deadline = Date.now() + 20000;
+      while (Date.now() < deadline) {
+        const created = fs.readdirSync(downloadDir).filter((name) => !name.endsWith(".crdownload") && !before.has(name));
+        if (created.length) return created[0];
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error(`no download for ${selector}`);
+    }
+    const pngFile = await download("#png");
+    const oneFile = await download("#pdf");
+    const a4File = await download("#a4");
+    assert.equal(fs.readFileSync(path.join(downloadDir, pngFile)).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+    assert.equal(fs.readFileSync(path.join(downloadDir, oneFile)).subarray(0, 5).toString(), "%PDF-");
+    assert.equal(fs.readFileSync(path.join(downloadDir, a4File)).subarray(0, 5).toString(), "%PDF-");
+    report.push(`exports: ${pngFile}, ${oneFile}, ${a4File}`);
+
     await page.evaluate(() => {
       Clipboard.prototype.write = async () => {
         throw new DOMException("denied", "NotAllowedError");
       };
     });
     const beforeFiles = new Set(fs.readdirSync(downloadDir));
-    await page.click("[data-ai=claude]");
-    try {
-      await page.waitForFunction(
-        () => /downloaded instead/.test(document.querySelector("#status")?.textContent || ""),
-        { timeout: 10000 },
-      );
-    } catch (error) {
-      const status = await page.$eval("#status", (node) => node.textContent);
-      throw new Error(`${error.message}; status=${status}`);
-    }
+    const tabsBefore = (await browser.pages()).length;
+    await page.click("#copy");
+    await page.waitForFunction(
+      () => /Download the PNG/.test(document.querySelector("#status")?.textContent || ""),
+      { timeout: 15000 },
+    );
     const failed = await page.$eval("#status", (node) => node.textContent);
-    assert.match(failed, /PNG was downloaded instead/);
-    const deadline = Date.now() + 10000;
-    let downloaded = "";
-    while (Date.now() < deadline && !downloaded) {
-      downloaded = fs.readdirSync(downloadDir).find((name) => !name.endsWith(".crdownload") && !beforeFiles.has(name)) || "";
-      if (!downloaded) await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    assert.ok(downloaded, "clipboard failure did not download the PNG");
-    assert.equal(fs.readFileSync(path.join(downloadDir, downloaded)).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
-    const fallbackTarget = await browser.waitForTarget((item) => item.url().startsWith("https://claude.ai"), { timeout: 15000 });
-    const fallbackPage = await fallbackTarget.page();
-    if (fallbackPage) await fallbackPage.close().catch(() => {});
-    assert.ok(fallbackTarget.url().startsWith("https://claude.ai"));
-    report.push(`clipboard-error: ${failed}; file ${downloaded}`);
+    assert.match(failed, /Download the PNG/);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const extra = fs.readdirSync(downloadDir).filter((name) => !beforeFiles.has(name) && !name.endsWith(".crdownload"));
+    assert.equal(extra.length, 0);
+    await page.click("[data-ai=chatgpt]");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal((await browser.pages()).length, tabsBefore);
+    report.push(`clipboard-error: ${failed}; no download, no tab`);
 
     const tall = await storeShot(900, 7000, "Tall");
     await page.goto(`${origin}/result.html?id=${tall.id}`, { waitUntil: "load" });
@@ -197,7 +249,7 @@ test("share to AI copies the original PNG and opens the chat", { timeout: 120000
     await page.bringToFront();
     await page.click("[data-ai=grok]");
     await page.waitForFunction(
-      () => /Ctrl\+V or Cmd\+V|downloaded instead/.test(document.querySelector("#status")?.textContent || ""),
+      () => document.querySelector("#status")?.textContent === "Copied to clipboard.",
       { timeout: 20000 },
     );
     const tallStatus = await page.$eval("#status", (node) => node.textContent);
@@ -209,7 +261,7 @@ test("share to AI copies the original PNG and opens the chat", { timeout: 120000
     await page.bringToFront();
     await page.click("#share-label");
     let tallResult = tallStatus;
-    if (tallStatus.includes("Ctrl+V")) {
+    if (tallStatus === "Copied to clipboard.") {
       const size = await page.evaluate(async () => {
         const items = await navigator.clipboard.read();
         const blob = await items.find((item) => item.types.includes("image/png")).getType("image/png");

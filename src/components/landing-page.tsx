@@ -42,7 +42,7 @@ export const englishCopy: LandingCopy = {
     "Capture a logged-in dashboard or private page as PNG or PDF, then give the file to an AI.",
   cta: "Add to Chrome",
   download: "Download page-to-pdf.zip",
-  version: "Version 1.0.23.",
+  version: "Version 1.0.24.",
   storeNote: "Chrome Web Store, or the zip while the listing is not up yet.",
   installLabel: "How to use",
   steps: [
@@ -84,7 +84,7 @@ export const englishCopy: LandingCopy = {
   ],
   previewTitle: "Dashboard",
   privacyNote:
-    "Screenshots are stored only in this browser. The five most recent stay until you delete them on the result page. Nothing is uploaded. Share to AI copies the image to your clipboard and opens the chat; it is sent only if you paste it.",
+    "Screenshots are stored only in this browser. The five most recent stay until you delete them on the result page. Nothing is uploaded. Copy and Share to AI put the image on the clipboard; it is sent only if you paste it.",
 };
 
 export const ukrainianCopy: LandingCopy = {
@@ -95,7 +95,7 @@ export const ukrainianCopy: LandingCopy = {
     "Знімає сторінку, яку не витягнеш публічно: кабінет, аналітику, адмінку. PDF або PNG можна одразу дати в AI.",
   cta: "Додати в Chrome",
   download: "Скачати page-to-pdf.zip",
-  version: "Версія 1.0.23.",
+  version: "Версія 1.0.24.",
   storeNote: "Chrome Web Store або архів, поки картки в магазині ще немає.",
   installLabel: "Як користуватися",
   steps: [
@@ -137,7 +137,7 @@ export const ukrainianCopy: LandingCopy = {
   ],
   previewTitle: "Кабінет",
   privacyNote:
-    "Знімки зберігаються лише в цьому браузері. П’ять останніх лишаються, поки ви не видалите їх на сторінці результату. Нічого не відправляється. «Надіслати в AI» копіює знімок у буфер і відкриває чат; він потрапляє туди, лише якщо ви його вставите.",
+    "Знімки зберігаються лише в цьому браузері. П’ять останніх лишаються, поки ви не видалите їх на сторінці результату. Нічого не відправляється. «Копіювати» і «Надіслати в AI» кладуть знімок у буфер; він потрапляє в чат, лише якщо ви його вставите.",
 };
 
 const SITE = "https://page-to-pdf-screenshot.vercel.app";
