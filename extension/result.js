@@ -43,6 +43,8 @@ document.querySelector("#delete").textContent = t("deleteShot");
 document.querySelector(".privacy").textContent = t("privacy");
 shareLabel.textContent = t("shareTitle");
 shareHint.textContent = t("shareHint");
+document.querySelector("#open-tip").textContent = t("openTip");
+document.querySelector(".info").setAttribute("aria-label", t("openTip"));
 image.alt = t("shotAlt");
 status.textContent = t("opening");
 
@@ -135,22 +137,22 @@ async function copyPng(blob) {
 
 async function shareTo(url) {
   for (const node of shareButtons) node.disabled = true;
-  let copied = false;
   try {
     window.focus();
     await Promise.race([
       copyPng(shot.blob),
       new Promise((_, reject) => setTimeout(() => reject(new Error("clipboard")), 12000)),
     ]);
-    copied = true;
     status.hidden = false;
-    status.textContent = t("copied");
-    await chrome.tabs.create({ url });
-  } catch {
-    if (!copied) {
-      status.hidden = false;
-      status.textContent = t("shareFailed");
+    status.textContent = t("shareCopied");
+    try {
+      await chrome.tabs.create({ url });
+    } catch {
+      status.textContent = t("tabFailed");
     }
+  } catch {
+    status.hidden = false;
+    status.textContent = t("shareFailed");
   } finally {
     if (shot) for (const node of shareButtons) node.disabled = false;
   }
