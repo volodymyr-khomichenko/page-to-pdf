@@ -3,11 +3,12 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import puppeteer from "puppeteer-core";
 import { fitOnePageImage, ONE_PAGE_PDF_LIMIT } from "../extension/pdf.js";
 
-const ext = new URL("../extension", import.meta.url).pathname;
+const ext = fileURLToPath(new URL("../extension/", import.meta.url));
 const pages = {
   "/long": `<!doctype html><html><head><meta charset="utf-8"><title>Long</title>
     <style>html,body{margin:0;background:#fff} footer{height:36px;background:#cc2200}</style></head>
@@ -30,6 +31,7 @@ async function resolveChrome() {
 test("final qa: close, switch, cancel, tall pdf, delete", { timeout: 180000 }, async (t) => {
   const executablePath = await resolveChrome();
   if (!executablePath) {
+    if (process.env.REQUIRE_BROWSER === "1") throw new Error("Chrome is required for the release QA test.");
     t.skip("No Chrome or Chromium found.");
     return;
   }
@@ -149,7 +151,7 @@ test("final qa: close, switch, cancel, tall pdf, delete", { timeout: 180000 }, a
     if (switched.ok) {
       const colors = await worker.evaluate(async (shotId) => {
         const db = await new Promise((resolve, reject) => {
-          const request = indexedDB.open("wholepage", 1);
+          const request = indexedDB.open("wholepage");
           request.onsuccess = () => resolve(request.result);
           request.onerror = () => reject(request.error);
         });
@@ -237,7 +239,7 @@ test("final qa: close, switch, cancel, tall pdf, delete", { timeout: 180000 }, a
       const blob = await canvas.convertToBlob({ type: "image/png" });
       const id = crypto.randomUUID();
       const db = await new Promise((resolve, reject) => {
-        const request = indexedDB.open("wholepage", 1);
+        const request = indexedDB.open("wholepage");
         request.onupgradeneeded = () => request.result.createObjectStore("shots");
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
@@ -319,7 +321,7 @@ test("final qa: close, switch, cancel, tall pdf, delete", { timeout: 180000 }, a
     assert.match(reloaded, /already gone/i);
     const stored = await worker.evaluate(async (shotId) => {
       const db = await new Promise((resolve, reject) => {
-        const request = indexedDB.open("wholepage", 1);
+        const request = indexedDB.open("wholepage");
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });

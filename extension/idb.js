@@ -1,8 +1,22 @@
+import { shotsToDelete, withoutPageUrl } from "./capture-rules.js";
+
+const DB_VERSION = 2;
+
 function openDb() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("wholepage", 1);
+    const request = indexedDB.open("wholepage", DB_VERSION);
     request.onupgradeneeded = () => {
-      request.result.createObjectStore("shots");
+      const db = request.result;
+      if (!db.objectStoreNames.contains("shots")) db.createObjectStore("shots");
+      const store = request.transaction.objectStore("shots");
+      const cursor = store.openCursor();
+      cursor.onsuccess = () => {
+        const current = cursor.result;
+        if (!current) return;
+        const next = withoutPageUrl(current.value);
+        if (next !== current.value) current.update(next);
+        current.continue();
+      };
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -11,26 +25,26 @@ function openDb() {
 
 export async function putShot(id, value) {
   const db = await openDb();
+  const stored = withoutPageUrl(value);
   try {
     await new Promise((resolve, reject) => {
       const tx = db.transaction("shots", "readwrite");
       const store = tx.objectStore("shots");
-      store.put(value, id);
+      store.put(stored, id);
       const keysRequest = store.getAllKeys();
       const valuesRequest = store.getAll();
       tx.oncomplete = () => {
-        const ranked = keysRequest.result.map((key, index) => ({
-          key,
-          created: Number(valuesRequest.result[index]?.created) || 0,
-        }));
-        ranked.sort((a, b) => b.created - a.created);
-        const extra = ranked.slice(5);
+        const records = keysRequest.result.map((key, index) => {
+          const item = valuesRequest.result[index] || {};
+          return { key, created: Number(item.created) || 0, ok: Boolean(item.blob) };
+        });
+        const extra = shotsToDelete(records);
         if (!extra.length) {
           resolve();
           return;
         }
         const cleanup = db.transaction("shots", "readwrite");
-        for (const item of extra) cleanup.objectStore("shots").delete(item.key);
+        for (const key of extra) cleanup.objectStore("shots").delete(key);
         cleanup.oncomplete = () => resolve();
         cleanup.onerror = () => reject(cleanup.error);
       };
@@ -46,7 +60,7 @@ export async function getShot(id) {
   const value = await new Promise((resolve, reject) => {
     const tx = db.transaction("shots", "readonly");
     const request = tx.objectStore("shots").get(id);
-    request.onsuccess = () => resolve(request.result ?? null);
+    request.onsuccess = () => resolve(withoutPageUrl(request.result ?? null));
     request.onerror = () => reject(request.error);
   });
   db.close();

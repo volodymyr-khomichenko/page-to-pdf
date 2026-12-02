@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import puppeteer from "puppeteer-core";
 
-const ext = new URL("../extension", import.meta.url).pathname;
+const ext = fileURLToPath(new URL("../extension/", import.meta.url));
 const services = [
   ["chatgpt", "https://chatgpt.com/"],
   ["gemini", "https://gemini.google.com/"],
@@ -25,6 +26,7 @@ async function resolveChrome() {
 test("share to AI copies the original PNG and opens the chat", { timeout: 120000 }, async (t) => {
   const executablePath = await resolveChrome();
   if (!executablePath) {
+    if (process.env.REQUIRE_BROWSER === "1") throw new Error("Chrome is required for the release share test.");
     t.skip("No Chrome or Chromium found.");
     return;
   }
@@ -74,7 +76,7 @@ test("share to AI copies the original PNG and opens the chat", { timeout: 120000
         const bytes = new Uint8Array(await blob.arrayBuffer());
         const id = crypto.randomUUID();
         const db = await new Promise((resolve, reject) => {
-          const request = indexedDB.open("wholepage", 1);
+          const request = indexedDB.open("wholepage");
           request.onupgradeneeded = () => request.result.createObjectStore("shots");
           request.onsuccess = () => resolve(request.result);
           request.onerror = () => reject(request.error);

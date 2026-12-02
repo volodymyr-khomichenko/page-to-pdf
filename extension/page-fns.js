@@ -1,3 +1,20 @@
+/** The marked scroller, including one that lives in an open shadow root. */
+export function findMarkedScroller(root = document) {
+  function walk(node) {
+    if (!node || typeof node.querySelector !== "function") return null;
+    const direct = node.querySelector("[data-wp-scroller]");
+    if (direct) return direct;
+    if (typeof node.querySelectorAll !== "function") return null;
+    for (const el of node.querySelectorAll("*")) {
+      if (!el.shadowRoot) continue;
+      const found = walk(el.shadowRoot);
+      if (found) return found;
+    }
+    return null;
+  }
+  return walk(root);
+}
+
 export async function preparePage() {
   const CAP = 30000;
 
@@ -65,7 +82,7 @@ export async function preparePage() {
   }
 
   const scroller = findScroller();
-  document.querySelector("[data-wp-scroller]")?.removeAttribute("data-wp-scroller");
+  findMarkedScroller()?.removeAttribute("data-wp-scroller");
   if (scroller.mode === "inner") {
     scroller.el.setAttribute("data-wp-scroller", scroller.name);
     scroller.el.setAttribute("data-wp-saved-scroll", String(scroller.el.scrollTop || 0));
@@ -96,6 +113,10 @@ export async function preparePage() {
     document.documentElement.dataset.wpScrollBehavior =
       document.documentElement.style.scrollBehavior || "";
   }
+  if (document.body && document.documentElement.dataset.wpBodyScroll === undefined) {
+    document.documentElement.dataset.wpBodyScroll = document.body.style.scrollBehavior || "";
+  }
+  document.documentElement.dataset.wpDoc = location.href;
   document.documentElement.style.scrollBehavior = "auto";
 
   if (!document.getElementById("wp-hide-style")) {
@@ -201,6 +222,7 @@ export async function preparePage() {
     scroller: scroller.name,
     scrollMode: scroller.mode,
     scrollerBox,
+    docUrl: location.href,
   };
 }
 
@@ -503,13 +525,20 @@ export function restorePage() {
     el.scrollTop = Number(el.getAttribute("data-wp-saved-scroll") || 0);
     el.removeAttribute("data-wp-saved-scroll");
   });
-  document.querySelector("[data-wp-scroller]")?.removeAttribute("data-wp-scroller");
+  findMarkedScroller()?.removeAttribute("data-wp-scroller");
   const behavior = document.documentElement.dataset.wpScrollBehavior;
   if (behavior !== undefined) {
     if (behavior) document.documentElement.style.scrollBehavior = behavior;
     else document.documentElement.style.removeProperty("scroll-behavior");
     delete document.documentElement.dataset.wpScrollBehavior;
   }
+  const bodyBehavior = document.documentElement.dataset.wpBodyScroll;
+  if (bodyBehavior !== undefined && document.body) {
+    if (bodyBehavior) document.body.style.scrollBehavior = bodyBehavior;
+    else document.body.style.removeProperty("scroll-behavior");
+    delete document.documentElement.dataset.wpBodyScroll;
+  }
+  delete document.documentElement.dataset.wpDoc;
   const y = Number(document.documentElement.dataset.wpScroll || 0);
   delete document.documentElement.dataset.wpScroll;
   const top = Number.isFinite(y) ? y : 0;

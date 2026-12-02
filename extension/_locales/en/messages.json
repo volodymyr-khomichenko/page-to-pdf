@@ -96,7 +96,7 @@
     "description": "Shown after the local screenshot is deleted."
   },
   "staysInBrowser": {
-    "message": "Stored only on this computer, never uploaded. The five most recent screenshots stay in this browser until you delete them. Copy and Open in AI put the image on the clipboard; it is sent only if you paste it.",
+    "message": "Stored only on this computer, never uploaded. The page address is not saved. The five most recent successful screenshots stay until you delete them. A failed capture does not replace them. Copy and Open in AI put the image on the clipboard; it is sent only if you paste it.",
     "description": "Privacy note. Five local screenshots, delete, and clipboard copy."
   },
   "shareTitle": {
@@ -150,6 +150,10 @@
   "captureFailed": {
     "message": "Couldn't capture the page",
     "description": "Generic capture error."
+  },
+  "captureNavigated": {
+    "message": "The page changed while it was being captured. Stay on the page and try again.",
+    "description": "The tab navigated during capture, so the image was discarded."
   },
   "pageRefused": {
     "message": "The page could not be captured",

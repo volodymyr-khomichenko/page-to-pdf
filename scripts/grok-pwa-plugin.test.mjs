@@ -539,3 +539,26 @@ test("vite plugin bakes og identity as a virtual module", () => {
   assert.match(plugin, /snapshotOgIdentity/);
 });
 
+test("production does not inject the third-party Grok script", () => {
+  const previousNode = process.env.NODE_ENV;
+  const previousVercel = process.env.VERCEL_ENV;
+  const previousFlag = process.env.VITE_GROK_EXTENSIONS;
+  process.env.NODE_ENV = "production";
+  process.env.VERCEL_ENV = "production";
+  delete process.env.VITE_GROK_EXTENSIONS;
+  try {
+    const baked =
+      '<html><head><script src="https://grok.com/grok-app-builder/extensions.js" defer></script></head></html>';
+    const out = injectGrokPwaHead(baked, { appName: "Page to PDF", projectId: "proj-123" });
+    assert.doesNotMatch(out, /grok-app-builder\/extensions\.js/);
+    assert.match(out, /property="og:title"/);
+  } finally {
+    if (previousNode === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNode;
+    if (previousVercel === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = previousVercel;
+    if (previousFlag === undefined) delete process.env.VITE_GROK_EXTENSIONS;
+    else process.env.VITE_GROK_EXTENSIONS = previousFlag;
+  }
+});
+

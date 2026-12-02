@@ -6,7 +6,9 @@ import path from "node:path";
 import test from "node:test";
 import puppeteer from "puppeteer-core";
 
-const ext = new URL("../extension", import.meta.url).pathname;
+import { fileURLToPath } from "node:url";
+
+const ext = fileURLToPath(new URL("../extension/", import.meta.url));
 const redPng =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
@@ -51,6 +53,21 @@ const pages = {
       <div style="height:80px;background:#cc2200"></div>
       <script>addEventListener("scroll", () => scrollTo(0, 0), true);</script>
     </body></html>`,
+  "/shadow": `<!doctype html><html><head><meta charset="utf-8"><title>Shadow</title>
+    <style>html,body{margin:0;height:100%;overflow:hidden;background:#fff}#host{display:block;height:calc(100% - 48px)}footer{height:48px;background:#cc2200}</style>
+    </head><body>
+    <div id="host"></div><footer id="end"></footer>
+    <script>
+      const root = document.getElementById("host").attachShadow({ mode: "open" });
+      root.innerHTML = '<style>#list{height:100%;overflow:auto}.row{height:40px}</style><div id="list"></div>';
+      const list = root.getElementById("list");
+      for (let n = 1; n <= 30; n += 1) {
+        const row = document.createElement("div");
+        row.className = "row";
+        row.style.background = "rgb(" + (n * 8) + "," + (30 + n) + "," + (180 - n) + ")";
+        list.appendChild(row);
+      }
+    </script></body></html>`,
   "/small": `<!doctype html><html><head><meta charset="utf-8"><title>Small</title></head>
     <body style="margin:0;background:#fff"><div style="height:180px;background:#2244aa"></div></body></html>`,
   "/other": `<!doctype html><html><head><meta charset="utf-8"><title>Other</title></head>
@@ -69,6 +86,7 @@ async function resolveChrome() {
 test("qa capture: pages, zoom, exports, delete, lock, restore", { timeout: 180000 }, async (t) => {
   const executablePath = await resolveChrome();
   if (!executablePath) {
+    if (process.env.REQUIRE_BROWSER === "1") throw new Error("Chrome is required for the release capture test.");
     t.skip("No Chrome or Chromium found.");
     return;
   }
@@ -138,7 +156,7 @@ test("qa capture: pages, zoom, exports, delete, lock, restore", { timeout: 18000
     async function inspect(id) {
       return worker.evaluate(async (shotId) => {
         const db = await new Promise((resolve, reject) => {
-          const request = indexedDB.open("wholepage", 1);
+          const request = indexedDB.open("wholepage");
           request.onsuccess = () => resolve(request.result);
           request.onerror = () => reject(request.error);
         });
@@ -219,7 +237,7 @@ test("qa capture: pages, zoom, exports, delete, lock, restore", { timeout: 18000
     const result = await resultTarget.page();
     await result.waitForSelector("#png:not([disabled])", { timeout: 10000 });
     const status = await result.$eval("#status", (node) => node.textContent);
-    assert.match(status, /this browser/i);
+    assert.match(status, /this computer/i);
     assert.doesNotMatch(status, /30,000|not reached/i);
     const client = await result.createCDPSession();
     await client.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: downloadDir });
@@ -257,7 +275,7 @@ test("qa capture: pages, zoom, exports, delete, lock, restore", { timeout: 18000
     });
     const gone = await worker.evaluate(async (shotId) => {
       const db = await new Promise((resolve, reject) => {
-        const request = indexedDB.open("wholepage", 1);
+        const request = indexedDB.open("wholepage");
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
@@ -383,9 +401,86 @@ test("qa capture: pages, zoom, exports, delete, lock, restore", { timeout: 18000
     assert.equal(afterCancel.progress, false, "progress stayed after cancel");
     assert.equal(afterCancel.capturing, false);
     if (!cancelResult.ok) {
-      assert.match(cancelResult.message, /detach|cancel/i);
+      assert.match(cancelResult.message, /interrupted/i);
       assert.ok(Math.abs(afterCancel.y - 400) <= 4, `scroll after cancel ${afterCancel.y}`);
     }
+
+    await page.goto(`${origin}/shadow`, { waitUntil: "load" });
+    await page.evaluate(() => {
+      document.body.style.scrollBehavior = "smooth";
+      document.getElementById("host").shadowRoot.getElementById("list").scrollTop = 40;
+    });
+    const shadow = await captureActive();
+    assert.equal(shadow.capture.path, "inner-scroll");
+    assert.equal(shadow.incomplete, false, "shadow list was reported complete incorrectly");
+    const shadowShot = await worker.evaluate(async (shotId) => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("wholepage");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const shot = await new Promise((resolve, reject) => {
+        const tx = db.transaction("shots", "readonly");
+        const request = tx.objectStore("shots").get(shotId);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      db.close();
+      const bitmap = await createImageBitmap(shot.blob);
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(bitmap, 0, 0);
+      const colors = [];
+      let last = "";
+      for (let y = 4; y < bitmap.height; y += 8) {
+        const pixel = ctx.getImageData(24, y, 1, 1).data;
+        const key = `${pixel[0]},${pixel[1]},${pixel[2]}`;
+        if (key !== last) {
+          colors.push(key);
+          last = key;
+        }
+      }
+      const height = bitmap.height;
+      bitmap.close();
+      return { height, colors, url: shot.url ?? null, incomplete: shot.incomplete };
+    }, shadow.id);
+    const rows = shadowShot.colors.filter((color) => !color.startsWith("204,"));
+    assert.equal(new Set(rows).size, rows.length, `duplicated shadow rows ${rows.join(" | ")}`);
+    assert.ok(rows.length >= 20, `missing shadow rows ${rows.length}`);
+    assert.ok(shadowShot.colors.at(-1).startsWith("204,"), `footer missing ${shadowShot.colors.at(-1)}`);
+    assert.equal(shadowShot.url, null);
+    assert.ok(shadowShot.height > 900, `shadow capture too short ${shadowShot.height}`);
+    const shadowState = await page.evaluate(() => {
+      const list = document.getElementById("host").shadowRoot.getElementById("list");
+      return {
+        scroll: list.scrollTop,
+        marked: list.hasAttribute("data-wp-scroller"),
+        doc: document.documentElement.dataset.wpDoc || "",
+        behavior: document.body.style.scrollBehavior,
+        progress: Boolean(document.getElementById("wp-progress")),
+      };
+    });
+    assert.ok(Math.abs(shadowState.scroll - 40) <= 2, `shadow scroll restored to ${shadowState.scroll}`);
+    assert.equal(shadowState.marked, false);
+    assert.equal(shadowState.doc, "");
+    assert.equal(shadowState.behavior, "smooth");
+    assert.equal(shadowState.progress, false);
+
+    await page.goto(`${origin}/long`, { waitUntil: "load" });
+    await page.bringToFront();
+    const moved = await worker.evaluate(async (nextUrl) => {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      const pending = globalThis.__capture(tab);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await chrome.tabs.update(tab.id, { url: nextUrl });
+      try {
+        const saved = await pending;
+        return `saved ${saved?.id || ""}`;
+      } catch (error) {
+        return String(error?.message || error);
+      }
+    }, `${origin}/small`);
+    assert.match(moved, /changed|navigat/i, moved);
   } finally {
     if (browser) await browser.close().catch(() => {});
     server.closeAllConnections?.();

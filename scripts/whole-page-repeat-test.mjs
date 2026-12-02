@@ -159,7 +159,7 @@ try {
     });
     const b64 = await worker.evaluate(async (id) => {
       const db = await new Promise((resolve, reject) => {
-        const request = indexedDB.open("wholepage", 1);
+        const request = indexedDB.open("wholepage");
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });

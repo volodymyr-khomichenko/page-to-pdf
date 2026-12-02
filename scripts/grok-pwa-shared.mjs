@@ -207,9 +207,18 @@ export function readGrokProjectId() {
   return String(fromProcess ?? "").trim();
 }
 
+export function grokChromeEnabled() {
+  const vercel = typeof process !== "undefined" ? process.env?.VERCEL_ENV : "";
+  const nodeEnv = typeof process !== "undefined" ? process.env?.NODE_ENV : "";
+  return vercel !== "production" && nodeEnv !== "production";
+}
+
 export function readGrokExtensionsEnabled() {
   const fromProcess = typeof process !== "undefined" ? process.env?.VITE_GROK_EXTENSIONS : "";
-  return String(fromProcess ?? "").trim() !== "0";
+  const flag = String(fromProcess ?? "").trim();
+  if (flag === "0") return false;
+  if (flag === "1") return true;
+  return grokChromeEnabled();
 }
 
 export function readXCreator() {
@@ -435,13 +444,8 @@ export function normalizeHeadContext(ctx = {}) {
   };
 }
 
-export function grokChromeEnabled() {
-  return process.env.VERCEL_ENV !== "production";
-}
-
 export function injectGrokPwaHead(html, ctx = {}) {
   if (typeof html !== "string") return html;
-  if (!grokChromeEnabled()) return html;
   const { site, projectId, creator, creatorId, host, cwd } = normalizeHeadContext(ctx);
   const documentTitle = titleFromDocument(html);
   const appName = resolveOgTitle(

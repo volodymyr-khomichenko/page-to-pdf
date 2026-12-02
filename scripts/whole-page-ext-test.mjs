@@ -48,7 +48,7 @@ try {
   if (!captured?.id) throw new Error(`capture failed: ${JSON.stringify(captured)}`);
   const pixels = await worker.evaluate(async (id) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("wholepage", 1);
+      const request = indexedDB.open("wholepage");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

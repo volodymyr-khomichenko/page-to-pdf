@@ -44,4 +44,22 @@ export default tseslint.config(
   },
   // Disable rules that conflict with Prettier formatting.
   prettier,
+  {
+    files: ["extension/**/*.js"],
+    languageOptions: {
+      globals: { chrome: "readonly" },
+    },
+  },
+  {
+    files: ["extension/page-fns.js"],
+    languageOptions: {
+      globals: { chooseScrollMode: "readonly" },
+    },
+  },
+  {
+    files: ["scripts/**/*.{js,mjs}"],
+    languageOptions: {
+      globals: { chrome: "readonly" },
+    },
+  },
 );

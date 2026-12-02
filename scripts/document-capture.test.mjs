@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
@@ -5,7 +6,7 @@ import test from "node:test";
 import puppeteer from "puppeteer-core";
 
 const html = fs.readFileSync(new URL("../tests/fixtures/feed.html", import.meta.url));
-const ext = new URL("../extension", import.meta.url).pathname;
+const ext = fileURLToPath(new URL("../extension/", import.meta.url));
 
 async function resolveChrome() {
   const fromEnv = process.env.CHROME_PATH;
@@ -16,7 +17,11 @@ async function resolveChrome() {
   } catch {
     /* puppeteer-core ships no browser unless one was installed for it */
   }
-  for (const candidate of ["/usr/bin/google-chrome", "/usr/bin/chromium"]) {
+  for (const candidate of [
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/opt/pw-browsers/chromium-1248/chrome-linux64/chrome",
+  ]) {
     if (fs.existsSync(candidate)) return candidate;
   }
   return null;
@@ -25,6 +30,7 @@ async function resolveChrome() {
 test("document stitch keeps each feed row once and the fixed header only at the top", { timeout: 90000 }, async (t) => {
   const executablePath = await resolveChrome();
   if (!executablePath) {
+    if (process.env.REQUIRE_BROWSER === "1") throw new Error("Chrome is required for the document capture test.");
     t.skip(
       "No Chrome or Chromium found. Set CHROME_PATH, or install Google Chrome (/usr/bin/google-chrome) or Chromium (/usr/bin/chromium).",
     );
@@ -102,7 +108,7 @@ test("document stitch keeps each feed row once and the fixed header only at the 
     );
     const report = await worker.evaluate(async (id) => {
       const db = await new Promise((resolve, reject) => {
-        const request = indexedDB.open("wholepage", 1);
+        const request = indexedDB.open("wholepage");
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });

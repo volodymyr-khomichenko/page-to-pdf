@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import http from "node:http";
 import fs from "node:fs";
@@ -6,7 +7,7 @@ import puppeteer from "puppeteer-core";
 
 const html = fs.readFileSync(new URL("../tests/fixtures/inbox.html", import.meta.url), "utf8");
 const groupsHtml = fs.readFileSync(new URL("../tests/fixtures/groups.html", import.meta.url), "utf8");
-const ext = new URL("../extension", import.meta.url).pathname;
+const ext = fileURLToPath(new URL("../extension/", import.meta.url));
 
 function swatchColor(n) {
   return [20 + ((n * 47) % 200), 20 + ((n * 89) % 200), 20 + ((n * 131) % 200)];
@@ -37,7 +38,11 @@ async function resolveChrome() {
   } catch {
     /* puppeteer-core ships no browser unless one was installed for it */
   }
-  for (const candidate of ["/usr/bin/google-chrome", "/usr/bin/chromium"]) {
+  for (const candidate of [
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/opt/pw-browsers/chromium-1248/chrome-linux64/chrome",
+  ]) {
     if (fs.existsSync(candidate)) return candidate;
   }
   return null;
@@ -126,7 +131,7 @@ async function captureInbox(height, dpr, executablePath, pageHtml = html) {
     const pixels = await worker.evaluate(
       async ({ id, cssWidth, sampleCssX }) => {
         const db = await new Promise((resolve, reject) => {
-          const request = indexedDB.open("wholepage", 1);
+          const request = indexedDB.open("wholepage");
           request.onsuccess = () => resolve(request.result);
           request.onerror = () => reject(request.error);
         });
@@ -232,6 +237,7 @@ async function captureInbox(height, dpr, executablePath, pageHtml = html) {
 test("each inbox row appears once at 1200, 1080 and 900, DPR 1 and 1.25", { timeout: 180000 }, async (t) => {
   const executablePath = await resolveChrome();
   if (!executablePath) {
+    if (process.env.REQUIRE_BROWSER === "1") throw new Error("Chrome is required for the inbox capture test.");
     t.skip(
       "No Chrome or Chromium found. Set CHROME_PATH, or install Google Chrome (/usr/bin/google-chrome) or Chromium (/usr/bin/chromium).",
     );
@@ -251,6 +257,7 @@ test("each inbox row appears once at 1200, 1080 and 900, DPR 1 and 1.25", { time
 test("sticky group headers stay whole, including META TAGS", { timeout: 90000 }, async (t) => {
   const executablePath = await resolveChrome();
   if (!executablePath) {
+    if (process.env.REQUIRE_BROWSER === "1") throw new Error("Chrome is required for the inbox capture test.");
     t.skip(
       "No Chrome or Chromium found. Set CHROME_PATH, or install Google Chrome (/usr/bin/google-chrome) or Chromium (/usr/bin/chromium).",
     );

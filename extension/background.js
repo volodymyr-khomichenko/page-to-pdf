@@ -1,11 +1,12 @@
-import { framesNeedWait, hideOverlays, preparePage, restorePage } from "./page-fns.js";
+import { findMarkedScroller, framesNeedWait, hideOverlays, preparePage, restorePage } from "./page-fns.js";
 import { chooseScrollMode, contentBox, captureOverlap, seamBandCss, innerScrollTarget, matchBandOffset, nextInnerStrip, sidebarColumns, viewportArea } from "./scroll-plan.js";
-import { captureIsIncomplete, isForeignTab } from "./capture-rules.js";
+import { captureErrorKind, captureIsIncomplete, fitCaptureSize, innerComposition, isForeignTab } from "./capture-rules.js";
 import { putShot } from "./idb.js";
 
 let captureLock = 0;
 const aborted = new Set();
 const detaching = new Set();
+const jobs = new Map();
 
 function t(key, substitutions) {
   return chrome.i18n.getMessage(key, substitutions) || key;
@@ -197,16 +198,13 @@ function blockedUrl(url = "") {
 
 function humanError(error) {
   const message = String(error?.message || error || "");
-  if (/detach|cancel/i.test(message)) {
-    return t("captureInterrupted");
-  }
-  if (/cannot access a |extensions gallery|cannot be scripted|webstore/i.test(message)) {
-    return t("blockedPage");
-  }
-  if (/permission|activeTab|captureVisibleTab/i.test(message)) {
-    return t("visibleDenied");
-  }
-  return message || t("captureFailed");
+  const kind = captureErrorKind(message);
+  if (kind === "navigated") return t("captureNavigated");
+  if (kind === "cancelled") return t("captureInterrupted");
+  if (kind === "blocked") return t("blockedPage");
+  if (kind === "visible") return t("visibleDenied");
+  if (!message || /^(Error|TypeError|DOMException)\b/.test(message)) return t("captureFailed");
+  return message;
 }
 
 function safeName(title) {
@@ -219,12 +217,18 @@ function safeName(title) {
 }
 
 async function send(tabId, method, params) {
-  return chrome.debugger.sendCommand({ tabId }, method, params);
+  try {
+    return await chrome.debugger.sendCommand({ tabId }, method, params);
+  } catch (error) {
+    if (captureErrorKind(error?.message || error) === "cancelled") throw new Error(t("captureInterrupted"));
+    throw error;
+  }
 }
 
-async function evaluate(tabId, fn, extras = []) {
+async function evaluate(tabId, fn, extras = [], arg) {
   const prelude = extras.map((helper) => helper.toString()).join("\n");
-  const expression = `${prelude}\n(${fn.toString()})()`;
+  const invocation = arg === undefined ? "()" : `(${JSON.stringify(arg)})`;
+  const expression = `${prelude}\n(${fn.toString()})${invocation}`;
   const result = await send(tabId, "Runtime.evaluate", {
     expression,
     awaitPromise: true,
@@ -253,7 +257,8 @@ async function detach(tabId) {
 }
 
 function throwIfAborted(tabId) {
-  if (aborted.has(tabId)) throw new Error("detach");
+  if (jobs.get(tabId)?.navigated) throw new Error(t("captureNavigated"));
+  if (aborted.has(tabId)) throw new Error(t("captureInterrupted"));
 }
 
 async function restore(tabId) {
@@ -271,7 +276,7 @@ async function restore(tabId) {
     if (!/already attached/i.test(message)) return;
   }
   try {
-    await evaluate(tabId, restorePage);
+    await evaluate(tabId, restorePage, [findMarkedScroller]);
   } catch {
     /* the tab is gone or the user dismissed the debugger bar */
   } finally {
@@ -293,17 +298,14 @@ async function captureThisTab(tab) {
 }
 
 async function shotToPng(bytesList) {
-  const MAX_H = 32768;
-  const MAX_W = 8192;
   const sizes = bytesList.map((bytes) => pngSize(bytes) || { width: 0, height: 0 });
   if (!sizes[0]?.width) throw new Error(t("noImage"));
   const width = sizes[0].width;
   const height = sizes.reduce((sum, size) => sum + size.height, 0);
-  let scale = 1;
-  if (height > MAX_H) scale = MAX_H / height;
-  if (width * scale > MAX_W) scale = Math.min(scale, MAX_W / width);
-  const scaled = scale < 0.999;
-  if (!scaled && bytesList.length === 1 && width <= MAX_W && height <= 16384) {
+  const fitted = fitCaptureSize(width, height);
+  const scale = fitted.scale;
+  const scaled = fitted.scaled;
+  if (!scaled && bytesList.length === 1) {
     return { blob: new Blob([bytesList[0]], { type: "image/png" }), width, height, scaled: false };
   }
   const outW = Math.max(1, Math.round(width * scale));
@@ -417,47 +419,42 @@ async function settleScroll(tabId, target) {
   const want = Math.max(0, Math.round(target));
   let last = null;
   for (let attempt = 0; attempt < 4; attempt += 1) {
-    const result = await send(tabId, "Runtime.evaluate", {
-      expression: `(() => new Promise((resolve) => {
-        const want = ${want};
-        const marked = document.querySelector("[data-wp-scroller]");
-        const root = marked || document.scrollingElement || document.documentElement;
-        const viewport = marked ? marked.clientHeight : window.innerHeight;
-        const maxScroll = Math.max(0, root.scrollHeight - viewport);
-        const y = Math.min(want, maxScroll);
-        document.documentElement.style.scrollBehavior = "auto";
-        if (document.body) document.body.style.scrollBehavior = "auto";
-        root.scrollTop = y;
-        if (!marked) {
-          window.scrollTo(0, y);
-          document.documentElement.scrollTop = y;
-        }
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-          setTimeout(() => {
-            const now = marked || document.scrollingElement || document.documentElement;
-            resolve({
-              scrollY: marked ? now.scrollTop || 0 : window.scrollY || 0,
-              scrollTop: now.scrollTop || 0,
-              y,
-              maxScroll,
-              viewport,
-              inner: Boolean(marked),
-            });
-          }, 48);
-        }));
-      }))()`,
-      awaitPromise: true,
-      returnByValue: true,
-    });
-    if (result.exceptionDetails) throw new Error(t("scrollFailed"));
-    last = result.result?.value;
-    if (
-      last &&
-      Math.abs(last.scrollTop - last.y) <= 1 &&
-      (last.inner || Math.abs(last.scrollY - last.y) <= 1)
-    ) {
-      return last;
-    }
+    last = await evaluate(
+      tabId,
+      (requested) =>
+        new Promise((resolve) => {
+          const marked = findMarkedScroller();
+          const root = marked || document.scrollingElement || document.documentElement;
+          const viewport = marked ? marked.clientHeight : window.innerHeight;
+          const maxScroll = Math.max(0, root.scrollHeight - viewport);
+          const y = Math.min(requested, maxScroll);
+          root.scrollTop = y;
+          if (!marked) {
+            window.scrollTo(0, y);
+            document.documentElement.scrollTop = y;
+          }
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              setTimeout(() => {
+                const now = findMarkedScroller() || document.scrollingElement || document.documentElement;
+                const scrollTop = now.scrollTop || 0;
+                resolve({
+                  scrollY: marked ? scrollTop : window.scrollY || 0,
+                  scrollTop,
+                  y,
+                  maxScroll,
+                  viewport,
+                  inner: Boolean(marked),
+                  settled: Math.abs(scrollTop - y) <= 1,
+                });
+              }, 48);
+            }),
+          );
+        }),
+      [findMarkedScroller],
+      want,
+    );
+    if (last?.settled && (last.inner || Math.abs(last.scrollY - last.y) <= 1)) return last;
   }
   if (!last) throw new Error(t("scrollFailed"));
   return last;
@@ -690,23 +687,19 @@ async function composeInner(tiles, cssWidth) {
     });
     extra += sizes[i].height - (tiles[i].blend || 0);
   }
-  const fullHeight = Math.max(sizes[0].height, anchor + extra);
-  let outScale = 1;
-  if (fullHeight > 32768) outScale = 32768 / fullHeight;
-  if (fullWidth * outScale > 8192) outScale = Math.min(outScale, 8192 / fullWidth);
-  const width = Math.max(1, Math.round(fullWidth * outScale));
-  const height = Math.max(1, Math.round(fullHeight * outScale));
+  const layout = innerComposition(sizes[0].height, anchor, extra);
+  const fitted = fitCaptureSize(fullWidth, layout.height);
+  const outScale = fitted.scale;
+  const width = fitted.width;
+  const height = fitted.height;
   const canvas = new OffscreenCanvas(width, height);
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, width, height);
-  const draw = (bitmap, x, y, w, h) => {
-    ctx.drawImage(bitmap, Math.round(x * outScale), Math.round(y * outScale), Math.round(w * outScale), Math.round(h * outScale));
-  };
   const first = await loadPng(tiles[0].bytes);
   tiles[0].bytes = null;
-  draw(first, 0, 0, first.width, first.height);
-  let y = anchor;
+  ctx.drawImage(first, 0, 0, first.width, layout.anchor, 0, 0, Math.round(first.width * outScale), Math.round(layout.anchor * outScale));
+  let y = layout.anchor;
   let stripWidth = 0;
   let stripColumn = 0;
   for (const strip of placed) {
@@ -735,49 +728,67 @@ async function composeInner(tiles, cssWidth) {
     }
     y += strip.height - skip;
   }
-  if (stripWidth >= 2) {
+  if (stripWidth >= 2 && layout.extra > 0) {
     const sides = sidebarColumns(fullWidth, stripColumn, stripWidth);
-    const fromY = Math.round(Math.min(first.height, anchor) * outScale);
+    const fromY = Math.round(layout.anchor * outScale);
+    const listBottom = Math.round(layout.footerY * outScale);
     const stretch = (side) => {
-      if (!side || height <= fromY) return;
+      if (!side || listBottom <= fromY) return;
       ctx.drawImage(
         first,
         side.x,
-        Math.max(0, Math.min(first.height, anchor) - 1),
+        Math.max(0, layout.anchor - 1),
         side.width,
         1,
         Math.round(side.x * outScale),
         fromY,
         Math.max(1, Math.round(side.width * outScale)),
-        height - fromY,
+        listBottom - fromY,
       );
     };
     stretch(sides.left);
     stretch(sides.right);
   }
+  if (layout.footer > 0) {
+    ctx.drawImage(
+      first,
+      0,
+      layout.anchor,
+      first.width,
+      layout.footer,
+      0,
+      Math.round(layout.footerY * outScale),
+      Math.round(first.width * outScale),
+      Math.max(1, Math.round(layout.footer * outScale)),
+    );
+  }
   const blob = new Blob([await encodeImageData(ctx.getImageData(0, 0, width, height))], { type: "image/png" });
-  return { blob, width, height, scaled: outScale < 0.999 };
+  return { blob, width, height, scaled: fitted.scaled };
 }
 
 async function readScroller(tabId) {
-  return evaluate(tabId, () => {
-    const el = document.querySelector("[data-wp-scroller]");
-    if (!el) return null;
-    const rect = el.getBoundingClientRect();
-    return {
-      top: rect.top,
-      left: rect.left,
-      width: rect.width,
-      height: rect.height,
-      clientLeft: el.clientLeft,
-      clientTop: el.clientTop,
-      clientWidth: el.clientWidth,
-      clientHeight: el.clientHeight,
-      offsetWidth: el.offsetWidth,
-      scrollHeight: el.scrollHeight,
-      scrollTop: el.scrollTop || 0,
-    };
-  });
+  return evaluate(
+    tabId,
+    () => {
+      const el = findMarkedScroller();
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      return {
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+        clientLeft: el.clientLeft,
+        clientTop: el.clientTop,
+        clientWidth: el.clientWidth,
+        clientHeight: el.clientHeight,
+        offsetWidth: el.offsetWidth,
+        scrollHeight: el.scrollHeight,
+        scrollTop: el.scrollTop || 0,
+      };
+    },
+    [findMarkedScroller],
+  );
 }
 
 async function imageGray(bytes) {
@@ -831,11 +842,20 @@ async function captureInner(tabId, info) {
   await showProgress(tabId, 1, estimated);
   await settleScroll(tabId, 0);
   const opened = await readScroller(tabId);
-  if (opened) {
-    raw = opened;
-    box = contentBox(opened);
-    clientHeight = Math.max(1, box.height);
+  if (!opened) {
+    await clearProgress(tabId);
+    return {
+      image: await shotToPng([await grabViewport(tabId)]),
+      hidden: [0],
+      slices: 1,
+      path: "inner-scroll",
+      truncated: false,
+      incomplete: true,
+    };
   }
+  raw = opened;
+  box = contentBox(opened);
+  clientHeight = Math.max(1, box.height);
   hidden.push(0);
   await waitForSlice(tabId);
   await sleep(90);
@@ -880,12 +900,13 @@ async function captureInner(tabId, info) {
     await sleep(90);
     await concealProgress(tabId);
     const fresh = await readScroller(tabId);
-    if (fresh) {
-      raw = fresh;
-      box = contentBox(fresh);
-      clientHeight = Math.max(1, box.height);
+    if (!fresh || Math.abs((fresh.scrollTop || 0) - target) > 2) {
+      break;
     }
-    const scrollTop = fresh ? fresh.scrollTop || 0 : target;
+    raw = fresh;
+    box = contentBox(fresh);
+    clientHeight = Math.max(1, box.height);
+    const scrollTop = fresh.scrollTop || 0;
     const frame = await grabViewport(tabId);
     await showProgress(tabId, tiles.length + 1, estimated);
     const rect = deviceBox(box, scaleX, scaleY);
@@ -1032,6 +1053,7 @@ async function captureSurface(tabId, info) {
     const target = committed === 0 ? 0 : Math.max(0, committed - overlap);
     await showProgress(tabId, tiles.length + 1, total);
     const pos = await settleScroll(tabId, target);
+    if (!pos.settled) break;
     if (committed > 0) {
       const report = await hideForSlice(tabId);
       hidden.push(report?.count || 0);
@@ -1121,6 +1143,7 @@ async function scrollStitch(tab, cssHeight, info) {
           y: settled.inner ? settled.scrollTop : settled.scrollY,
           viewport: settled.viewport,
           height: Math.min(cssHeight, settled.maxScroll + settled.viewport),
+          settled: settled.settled !== false,
         };
         await concealProgress(tracked.id);
       } finally {
@@ -1128,6 +1151,7 @@ async function scrollStitch(tab, cssHeight, info) {
       }
       const docEnd = Math.min(pos.height, pos.y + pos.viewport);
       reachable = pos.height;
+      if (!pos.settled) break;
       if (committed > 0 && docEnd <= committed + 1) break;
       await sleep(90);
       if (switched) throw new Error(t("wrongTab"));
@@ -1169,6 +1193,23 @@ async function scrollStitch(tab, cssHeight, info) {
   }
 }
 
+async function assertSameDocument(tabId, docUrl) {
+  if (jobs.get(tabId)?.navigated) throw new Error(t("captureNavigated"));
+  let attachedHere = false;
+  try {
+    await attach(tabId);
+    attachedHere = true;
+  } catch (error) {
+    if (!/already attached/i.test(String(error?.message || error))) throw new Error(t("captureNavigated"));
+  }
+  try {
+    const still = await evaluate(tabId, () => document.documentElement.dataset.wpDoc || "");
+    if (still !== docUrl) throw new Error(t("captureNavigated"));
+  } finally {
+    if (attachedHere) await detach(tabId);
+  }
+}
+
 async function openResult(id) {
   await chrome.tabs.create({
     url: chrome.runtime.getURL(`result.html?id=${encodeURIComponent(id)}`),
@@ -1199,8 +1240,9 @@ async function capture(tab) {
     throwIfAborted(tabId);
     await attach(tabId);
     prepared = true;
+    jobs.set(tabId, { url: tab.url || tab.pendingUrl || "", navigated: false });
     await showProgress(tabId, 1, 1, "prepare");
-    const info = await evaluate(tabId, preparePage, [viewportArea, chooseScrollMode]);
+    const info = await evaluate(tabId, preparePage, [viewportArea, chooseScrollMode, findMarkedScroller]);
     const started = Date.now();
     console.info(
       "[page-to-pdf] page",
@@ -1240,6 +1282,7 @@ async function capture(tab) {
     };
     captureMeta.line = `path=${captureMeta.path} scroller=${captureMeta.scroller} slices=${captureMeta.slices} hidden=${captureMeta.hidden.join(",")} ms=${captureMeta.ms}`;
     console.info("[page-to-pdf]", captureMeta.line);
+    await assertSameDocument(tabId, info.docUrl);
     const id = crypto.randomUUID();
     await putShot(id, {
       blob: image.blob,
@@ -1249,7 +1292,6 @@ async function capture(tab) {
       truncated: Boolean(info.truncated || shot.truncated),
       incomplete: Boolean(shot.incomplete),
       title: safeName(tab.title),
-      url: tab.url || "",
       created: Date.now(),
       capture: captureMeta,
     });
@@ -1264,6 +1306,7 @@ async function capture(tab) {
       }
     }
     if (captureLock === tabId) captureLock = 0;
+    jobs.delete(tabId);
     aborted.delete(tabId);
     stopKeepAlive();
     chrome.action.setBadgeText({ tabId, text: "" }).catch(() => {});
@@ -1320,12 +1363,19 @@ chrome.action.onClicked.addListener((tab) => {
     const id = crypto.randomUUID();
     const message = humanError(error);
     try {
-      await putShot(id, { error: message, title: safeName(tab.title), url: tab.url || "", created: Date.now() });
+      await putShot(id, { error: message, title: safeName(tab.title), created: Date.now() });
       await openResult(id);
     } catch {
       /* nowhere to report */
     }
   });
+});
+
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  const job = jobs.get(tabId);
+  if (!job || !info.url || info.url === job.url) return;
+  job.navigated = true;
+  aborted.add(tabId);
 });
 
 chrome.debugger.onDetach.addListener((source) => {
