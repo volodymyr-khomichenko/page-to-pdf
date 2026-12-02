@@ -1,6 +1,6 @@
-import { shotsToDelete, withoutPageUrl } from "./capture-rules.js";
+import { migrationRecord, shotsToDelete } from "./capture-rules.js";
 
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 function openDb() {
   return new Promise((resolve, reject) => {
@@ -13,7 +13,7 @@ function openDb() {
       cursor.onsuccess = () => {
         const current = cursor.result;
         if (!current) return;
-        const next = withoutPageUrl(current.value);
+        const next = migrationRecord(current.value);
         if (next !== current.value) current.update(next);
         current.continue();
       };
@@ -25,7 +25,7 @@ function openDb() {
 
 export async function putShot(id, value) {
   const db = await openDb();
-  const stored = withoutPageUrl(value);
+  const stored = migrationRecord(value);
   try {
     await new Promise((resolve, reject) => {
       const tx = db.transaction("shots", "readwrite");
@@ -60,7 +60,7 @@ export async function getShot(id) {
   const value = await new Promise((resolve, reject) => {
     const tx = db.transaction("shots", "readonly");
     const request = tx.objectStore("shots").get(id);
-    request.onsuccess = () => resolve(withoutPageUrl(request.result ?? null));
+    request.onsuccess = () => resolve(migrationRecord(request.result ?? null));
     request.onerror = () => reject(request.error);
   });
   db.close();

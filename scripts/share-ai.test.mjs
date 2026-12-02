@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import puppeteer from "puppeteer-core";
 
-const ext = fileURLToPath(new URL("../extension/", import.meta.url));
+const ext = process.env.PAGE_TO_PDF_EXT || fileURLToPath(new URL("../extension/", import.meta.url));
 const services = [
   ["chatgpt", "https://chatgpt.com/"],
   ["gemini", "https://gemini.google.com/"],
@@ -14,7 +14,20 @@ const services = [
   ["claude", "https://claude.ai/"],
 ];
 
+async function waitForStatus(page, expected, timeout = 25000) {
+  const deadline = Date.now() + timeout;
+  let last = "";
+  while (Date.now() < deadline) {
+    last = await page.evaluate(() => document.querySelector("#status")?.textContent || "");
+    if (last === expected) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const focus = await page.evaluate(() => document.hasFocus());
+  throw new Error(`status stayed ${JSON.stringify(last)}; focus=${focus}; wanted ${JSON.stringify(expected)}`);
+}
+
 async function resolveChrome() {
+  if (process.env.PAGE_TO_PDF_NO_CHROME === "1") return null;
   const fromEnv = process.env.CHROME_PATH;
   if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
   for (const candidate of ["/usr/bin/google-chrome", "/usr/bin/chromium", "/opt/pw-browsers/chromium-1248/chrome-linux64/chrome"]) {
@@ -142,7 +155,7 @@ test("share to AI copies the original PNG and opens the chat", { timeout: 120000
     const filesBeforeCopy = new Set(fs.readdirSync(downloadDir));
     const tabsBeforeCopy = (await browser.pages()).length;
     await page.click("#copy");
-    await page.waitForFunction(() => document.querySelector("#status")?.textContent === "Copied to clipboard.", { timeout: 15000 });
+    await waitForStatus(page, "Copied to clipboard.", 15000);
     const copied = await page.evaluate(async () => {
       const items = await navigator.clipboard.read();
       const blob = await items.find((item) => item.types.includes("image/png")).getType("image/png");
@@ -161,16 +174,7 @@ test("share to AI copies the original PNG and opens the chat", { timeout: 120000
       await page.bringToFront();
       await page.click("#share-label");
       await page.click(`[data-ai=${name}]`);
-      try {
-        await page.waitForFunction(
-          () => document.querySelector("#status")?.textContent === "Screenshot copied!",
-          { timeout: 25000 },
-        );
-      } catch (error) {
-        const status = await page.$eval("#status", (node) => node.textContent);
-        const focus = await page.evaluate(() => document.hasFocus());
-        throw new Error(`${error.message}; status=${status}; focus=${focus}`);
-      }
+      await waitForStatus(page, "Screenshot copied!");
       const status = await page.$eval("#status", (node) => node.textContent);
       const target = await browser.waitForTarget((item) => item.url().startsWith(new URL(url).origin), { timeout: 15000 });
       const opened = target.url();
@@ -237,10 +241,7 @@ test("share to AI copies the original PNG and opens the chat", { timeout: 120000
     });
     await page.bringToFront();
     await page.click("[data-ai=claude]");
-    await page.waitForFunction(
-      () => /did not open/.test(document.querySelector("#status")?.textContent || ""),
-      { timeout: 15000 },
-    );
+    await waitForStatus(page, "Screenshot copied, but the site did not open.");
     assert.equal((await browser.pages()).length, tabsBeforeOpen);
     report.push(`tab-error: ${await page.$eval("#status", (node) => node.textContent)}`);
 
@@ -252,10 +253,7 @@ test("share to AI copies the original PNG and opens the chat", { timeout: 120000
     const beforeFiles = new Set(fs.readdirSync(downloadDir));
     const tabsBefore = (await browser.pages()).length;
     await page.click("#copy");
-    await page.waitForFunction(
-      () => /Download the PNG/.test(document.querySelector("#status")?.textContent || ""),
-      { timeout: 15000 },
-    );
+    await waitForStatus(page, "Could not copy the screenshot. Download the PNG and add that file in the chat.");
     const failed = await page.$eval("#status", (node) => node.textContent);
     assert.match(failed, /Download the PNG/);
     await new Promise((resolve) => setTimeout(resolve, 400));
@@ -271,10 +269,7 @@ test("share to AI copies the original PNG and opens the chat", { timeout: 120000
     await page.waitForSelector("[data-ai=grok]:not([disabled])");
     await page.bringToFront();
     await page.click("[data-ai=grok]");
-    await page.waitForFunction(
-      () => document.querySelector("#status")?.textContent === "Screenshot copied!",
-      { timeout: 20000 },
-    );
+    await waitForStatus(page, "Screenshot copied!", 20000);
     const tallStatus = await page.$eval("#status", (node) => node.textContent);
     const grokTarget = await browser.waitForTarget((item) => item.url().startsWith("https://grok.com"), { timeout: 15000 }).catch(() => null);
     if (grokTarget) {

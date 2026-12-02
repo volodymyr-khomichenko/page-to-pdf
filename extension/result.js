@@ -1,4 +1,5 @@
-import { buildPdf, a4Layout, fitOnePageImage } from "./pdf.js";
+import { buildPdf, a4Layout, fitA4Slice, fitOnePageImage } from "./pdf.js";
+import { sanitizeStoredError } from "./capture-rules.js";
 import { deleteShot, getShot } from "./idb.js";
 
 const status = document.querySelector("#status");
@@ -106,9 +107,16 @@ async function onePagePdf() {
 
 async function a4Pdf() {
   const pages = [];
+  let reduced = false;
   for (const slice of a4Layout(bitmap.width, bitmap.height)) {
-    const encoded = await jpegBytes(bitmap, 0, slice.y, bitmap.width, slice.height);
+    const fitted = fitA4Slice(bitmap.width, slice.height);
+    if (fitted.scaled) reduced = true;
+    const encoded = await jpegBytes(bitmap, 0, slice.y, bitmap.width, slice.height, fitted.width, fitted.height);
     pages.push({ ...encoded, pageW: slice.pageW, pageH: slice.pageH, drawH: slice.drawH });
+  }
+  if (reduced) {
+    status.hidden = false;
+    status.textContent = t("a4Scaled");
   }
   return new Blob([buildPdf(pages)], { type: "application/pdf" });
 }
@@ -230,14 +238,21 @@ if (!id) {
         fail(t("shotGone"));
         return;
       }
-      if (stored.error) {
-        fail(stored.error);
+      if (stored.errorCode || stored.error) {
+        const code = stored.errorCode || sanitizeStoredError(stored.error);
+        const key = {
+          navigated: "captureNavigated",
+          cancelled: "captureInterrupted",
+          blocked: "blockedPage",
+          visible: "visibleDenied",
+        }[code] || "captureFailed";
+        fail(t(key));
         return;
       }
       shot = stored;
       bitmap = await createImageBitmap(stored.blob);
       const notes = [`${bitmap.width} × ${bitmap.height}`];
-      if (stored.scaled) notes.push(t("scaledNote"));
+      if (stored.scaled) notes.push(t("scaledEdge"));
       if (stored.truncated) notes.push(t("truncatedNote"));
       if (stored.incomplete) notes.push(t("incompleteNote"));
       meta.textContent = `${stored.title} · ${notes.join(" · ")}`;

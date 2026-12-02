@@ -59,6 +59,10 @@
     "message": "Couldn't save the file",
     "description": "Save error."
   },
+  "a4Scaled": {
+    "message": "One A4 page was reduced to stay inside this browser's memory limit. The PNG is unchanged.",
+    "description": "Shown when an A4 slice, not the screenshot, had to be scaled."
+  },
   "pdfTooBig": {
     "message": "The page is too tall for a PDF. Download the PNG instead.",
     "description": "PDF build failed because the image is too large."
@@ -75,9 +79,13 @@
     "message": "Couldn't open the screenshot",
     "description": "Result page failed to read the image."
   },
+  "scaledEdge": {
+    "message": "The screenshot was reduced because one side is longer than 32,767 pixels, which this browser cannot encode. Nothing was cut without this note.",
+    "description": "Shown only when a side exceeds the browser encode limit."
+  },
   "scaledNote": {
-    "message": "The screenshot was scaled down: the browser cannot store an image taller than 32,768 pixels",
-    "description": "Shown when a tall capture is scaled."
+    "message": "The screenshot was reduced because one side is longer than 32,767 pixels, which this browser cannot encode. Nothing was cut without this note.",
+    "description": "Shown only when a side exceeds the browser encode limit."
   },
   "truncatedNote": {
     "message": "Only the start of the page was captured — it is longer than 30,000 pixels",

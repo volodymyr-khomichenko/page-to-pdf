@@ -63,5 +63,5 @@ Approved originals also live together at `public/brand/` so the site and later p
 
 - The name stays exactly `Page to PDF — Full Page Screenshot`.
 - This is a visual capture of a page the person already has open. It is not a data export, not a login bypass, and not a built-in chat with an AI.
-- Permissions stay `debugger`, `activeTab`, and `alarms`. No host permissions.
+- Permissions stay `debugger` and `activeTab`. `debugger` is required to scroll and stitch the page; there is no fallback without it. `activeTab` applies only to the tab where the icon was clicked, and only for that gesture. There is no `alarms` permission and no host permission.
 - Do not publish to the Chrome Web Store from a design change.

@@ -8,7 +8,7 @@ import puppeteer from "puppeteer-core";
 
 import { fileURLToPath } from "node:url";
 
-const ext = fileURLToPath(new URL("../extension/", import.meta.url));
+const ext = process.env.PAGE_TO_PDF_EXT || fileURLToPath(new URL("../extension/", import.meta.url));
 const redPng =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
@@ -23,7 +23,7 @@ const pages = {
       aside{width:280px;background:#111827}
       footer{height:48px;background:#cc2200}
     </style></head><body>
-    <header id="bar"></header>
+    <header id="bar" style="position: sticky !important; top: 0"></header>
     <img id="pic" alt="" data-src="${redPng}">
     <main><article style="height:3600px"></article><aside></aside></main>
     <footer id="end"></footer>
@@ -72,9 +72,15 @@ const pages = {
     <body style="margin:0;background:#fff"><div style="height:180px;background:#2244aa"></div></body></html>`,
   "/other": `<!doctype html><html><head><meta charset="utf-8"><title>Other</title></head>
     <body style="margin:0;background:#111">Other tab</body></html>`,
+  "/anchor": `<!doctype html><html><head><meta charset="utf-8"><title>Anchor</title></head>
+    <body style="margin:0;background:#fff">
+      <div style="height:2200px"></div>
+      <div id="end" style="height:80px;background:#cc2200"></div>
+    </body></html>`,
 };
 
 async function resolveChrome() {
+  if (process.env.PAGE_TO_PDF_NO_CHROME === "1") return null;
   const fromEnv = process.env.CHROME_PATH;
   if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
   for (const candidate of ["/usr/bin/google-chrome", "/usr/bin/chromium", "/opt/pw-browsers/chromium-1248/chrome-linux64/chrome"]) {
@@ -217,18 +223,27 @@ test("qa capture: pages, zoom, exports, delete, lock, restore", { timeout: 18000
       progress: Boolean(document.getElementById("wp-progress")),
       capturing: document.documentElement.classList.contains("wp-capturing"),
       src: document.querySelector("#pic")?.getAttribute("src") || "",
+      srcset: document.querySelector("#pic")?.hasAttribute("srcset") || false,
+      loading: document.querySelector("#pic")?.getAttribute("loading") || "",
+      sticky: getComputedStyle(document.querySelector("header")).position,
+      style: document.querySelector("header")?.getAttribute("style") || "",
     }));
     assert.equal(captured.incomplete, false, "full dashboard was marked incomplete");
     assert.equal(captured.truncated, false);
     assert.ok(Math.abs(restored.y - 320) <= 2, `scroll restored to ${restored.y}`);
     assert.equal(restored.progress, false);
     assert.equal(restored.capturing, false);
-    assert.ok(restored.src.startsWith("data:image"), "lazy image was not promoted");
+    assert.equal(restored.src, "", "promoted image src was left behind");
+    assert.equal(restored.srcset, false, "promoted image srcset was left behind");
+    assert.equal(restored.loading, "", "promoted loading attribute was left behind");
+    assert.equal(restored.sticky, "sticky");
+    assert.match(restored.style, /position:\s*sticky\s*!important/i, restored.style);
     const dash = await inspect(captured.id);
     assert.equal(dash.header, 1, "sticky header repeated");
     assert.equal(dash.footer, 1, "footer missing or repeated");
     assert.ok(dash.sample[0] > 200 && dash.sample[0] > dash.sample[1] && dash.sample[0] > dash.sample[2], `lazy image pixel ${dash.sample}`);
-    assert.ok(dash.height > 3000, `dashboard too short ${dash.height}`);
+    assert.ok(dash.height > 3400, `dashboard too short ${dash.height}`);
+    assert.ok(dash.width > 1000, `dashboard was downscaled to ${dash.width}`);
 
     const resultTarget = await browser.waitForTarget(
       (target) => target.type() === "page" && target.url().includes("result.html"),
@@ -467,6 +482,33 @@ test("qa capture: pages, zoom, exports, delete, lock, restore", { timeout: 18000
     assert.equal(shadowState.progress, false);
 
     await page.goto(`${origin}/long`, { waitUntil: "load" });
+    await page.evaluate(() => window.scrollTo(0, 180));
+    await page.bringToFront();
+    const hashed = worker.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      const pending = globalThis.__capture(tab);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      try {
+        const saved = await pending;
+        return { ok: true, id: saved?.id || "", message: "" };
+      } catch (error) {
+        return { ok: false, id: "", message: String(error?.message || error) };
+      }
+    });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await page.evaluate(() => { location.hash = "end"; });
+    const hashResult = await hashed;
+    const afterHash = await page.evaluate(() => ({
+      y: window.scrollY,
+      progress: Boolean(document.getElementById("wp-progress")),
+      doc: document.documentElement.dataset.wpDoc || "",
+    }));
+    assert.equal(hashResult.ok, true, `fragment change was treated as navigation: ${hashResult.message}`);
+    assert.equal(afterHash.progress, false);
+    assert.equal(afterHash.doc, "");
+    assert.ok(Math.abs(afterHash.y - 180) <= 4, `scroll after fragment ${afterHash.y}`);
+
+    await page.goto(`${origin}/long`, { waitUntil: "load" });
     await page.bringToFront();
     const moved = await worker.evaluate(async (nextUrl) => {
       const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -479,8 +521,23 @@ test("qa capture: pages, zoom, exports, delete, lock, restore", { timeout: 18000
       } catch (error) {
         return String(error?.message || error);
       }
-    }, `${origin}/small`);
+    }, `${origin}/anchor#end`);
     assert.match(moved, /changed|navigat/i, moved);
+    await page.waitForSelector("#end", { timeout: 10000 });
+    await page.waitForFunction(() => document.getElementById("end").getBoundingClientRect().top < 900, { timeout: 5000 });
+    const destination = await page.evaluate(() => {
+      const end = document.getElementById("end");
+      return {
+        top: end.getBoundingClientRect().top,
+        progress: Boolean(document.getElementById("wp-progress")),
+        doc: document.documentElement.dataset.wpDoc || "",
+        marked: Boolean(document.querySelector("[data-wp-scroller], [data-wp-img], [data-wp-sticky]")),
+      };
+    });
+    assert.equal(destination.progress, false, "progress was painted onto the destination");
+    assert.equal(destination.doc, "");
+    assert.equal(destination.marked, false);
+    assert.ok(destination.top < 900, `fragment destination scroll was overwritten, #end at ${destination.top}`);
   } finally {
     if (browser) await browser.close().catch(() => {});
     server.closeAllConnections?.();

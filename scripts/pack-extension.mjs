@@ -23,6 +23,11 @@ function files(dir, base = "") {
 }
 
 const list = files(root);
+for (const name of fs.readdirSync(pub)) {
+  if (/^page-to-pdf-.+-cws\.zip$/.test(name) && name !== path.basename(store)) {
+    fs.rmSync(path.join(pub, name));
+  }
+}
 const script = `
 import os, sys, zipfile
 root, unpacked, store = sys.argv[1:4]

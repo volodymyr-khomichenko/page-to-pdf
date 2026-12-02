@@ -1,6 +1,6 @@
 import { findMarkedScroller, framesNeedWait, hideOverlays, preparePage, restorePage } from "./page-fns.js";
 import { chooseScrollMode, contentBox, captureOverlap, seamBandCss, innerScrollTarget, matchBandOffset, nextInnerStrip, sidebarColumns, viewportArea } from "./scroll-plan.js";
-import { captureErrorKind, captureIsIncomplete, fitCaptureSize, innerComposition, isForeignTab } from "./capture-rules.js";
+import { captureErrorKind, captureIsIncomplete, fitsWorkingCanvas, innerComposition, isForeignTab, planOutputSize, sameDocumentUrl, sanitizeStoredError, shouldRestoreDocument, workingTileHeight } from "./capture-rules.js";
 import { putShot } from "./idb.js";
 
 let captureLock = 0;
@@ -262,6 +262,8 @@ function throwIfAborted(tabId) {
 }
 
 async function restore(tabId) {
+  const job = jobs.get(tabId);
+  if (job?.navigated) return;
   if (aborted.has(tabId)) {
     try {
       await chrome.tabs.get(tabId);
@@ -276,6 +278,8 @@ async function restore(tabId) {
     if (!/already attached/i.test(message)) return;
   }
   try {
+    const currentDoc = await evaluate(tabId, () => document.documentElement.dataset.wpDoc || "");
+    if (!shouldRestoreDocument({ navigated: false, docUrl: job?.docUrl || "", currentDoc: currentDoc || "" })) return;
     await evaluate(tabId, restorePage, [findMarkedScroller]);
   } catch {
     /* the tab is gone or the user dismissed the debugger bar */
@@ -302,34 +306,16 @@ async function shotToPng(bytesList) {
   if (!sizes[0]?.width) throw new Error(t("noImage"));
   const width = sizes[0].width;
   const height = sizes.reduce((sum, size) => sum + size.height, 0);
-  const fitted = fitCaptureSize(width, height);
-  const scale = fitted.scale;
-  const scaled = fitted.scaled;
-  if (!scaled && bytesList.length === 1) {
-    return { blob: new Blob([bytesList[0]], { type: "image/png" }), width, height, scaled: false };
+  const planned = planOutputSize(width, height);
+  if (!planned.scaled && bytesList.length === 1 && fitsWorkingCanvas(width, height)) {
+    return { blob: new Blob([bytesList[0]], { type: "image/png" }), width, height, scaled: false, reason: "" };
   }
-  const outW = Math.max(1, Math.round(width * scale));
-  const outH = Math.max(1, Math.round(height * scale));
-  if (!scaled && height <= 16384) {
-    const canvas = new OffscreenCanvas(width, height);
-    const ctx = canvas.getContext("2d");
-    let y = 0;
-    for (let i = 0; i < bytesList.length; i += 1) {
-      const bytes = bytesList[i];
-      bytesList[i] = null;
-      const bitmap = await loadPng(bytes);
-      ctx.drawImage(bitmap, 0, y);
-      y += sizes[i].height;
-    }
-    const blob = new Blob([await encodeImageData(ctx.getImageData(0, 0, width, height))], { type: "image/png" });
-    return { blob, width, height, scaled: false };
-  }
-  const blob = await encodePng(sizes, outW, outH, scale, async (index) => {
+  const blob = await encodePng(sizes, planned.width, planned.height, planned.scale, async (index) => {
     const bytes = bytesList[index];
     bytesList[index] = null;
     return loadPng(bytes);
   });
-  return { blob, width: outW, height: outH, scaled };
+  return { blob, width: planned.width, height: planned.height, scaled: planned.scaled, reason: planned.reason };
 }
 
 function crc32(bytes) {
@@ -369,45 +355,61 @@ async function encodePng(sizes, outW, outH, scale, takeBitmap) {
     }
   })();
   let sourceY = 0;
+  const parts = [];
+  const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const ihdr = new Uint8Array(13);
+  const ihdrView = new DataView(ihdr.buffer);
+  ihdrView.setUint32(0, outW);
+  ihdrView.setUint32(4, outH);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  parts.push(signature, pngChunk("IHDR", ihdr));
+  const bandLimit = workingTileHeight(outW);
   for (let i = 0; i < sizes.length; i += 1) {
     const bitmap = await takeBitmap(i);
     const srcH = sizes[i].height;
     const next = i === sizes.length - 1 ? outH : Math.round((sourceY + srcH) * scale);
     const tileH = Math.max(1, next - Math.round(sourceY * scale));
-    const canvas = new OffscreenCanvas(outW, tileH);
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(bitmap, 0, 0, outW, tileH);
-    const pixels = ctx.getImageData(0, 0, outW, tileH).data;
-    const stride = outW * 4;
-    for (let y = 0; y < tileH; y += 1) {
-      const row = new Uint8Array(1 + stride);
-      row.set(pixels.subarray(y * stride, (y + 1) * stride), 1);
-      await writer.ready;
-      await writer.write(row);
+    let written = 0;
+    while (written < tileH) {
+      const bandH = Math.min(bandLimit, tileH - written);
+      const canvas = new OffscreenCanvas(outW, bandH);
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const srcTop = (written / tileH) * srcH;
+      const srcBand = (bandH / tileH) * srcH;
+      const srcTopPx = Math.max(0, Math.min(bitmap.height - 1, Math.round(srcTop)));
+      const srcBandPx = Math.max(1, Math.min(bitmap.height - srcTopPx, Math.round(srcBand || bandH)));
+      if (scale === 1 && bitmap.width === outW && srcBandPx === bandH) {
+        ctx.drawImage(bitmap, 0, srcTopPx, outW, bandH, 0, 0, outW, bandH);
+      } else {
+        ctx.drawImage(bitmap, 0, srcTopPx, bitmap.width, srcBandPx, 0, 0, outW, bandH);
+      }
+      const pixels = ctx.getImageData(0, 0, outW, bandH).data;
+      const stride = outW * 4;
+      for (let y = 0; y < bandH; y += 1) {
+        const row = new Uint8Array(1 + stride);
+        row.set(pixels.subarray(y * stride, (y + 1) * stride), 1);
+        await writer.ready;
+        await writer.write(row);
+      }
+      canvas.width = 0;
+      canvas.height = 0;
+      written += bandH;
+    }
+    bitmap.close?.();
+    if (bitmap.width) {
+      bitmap.width = 0;
+      bitmap.height = 0;
     }
     sourceY += srcH;
   }
   await writer.close();
   await pump;
-  let size = 0;
-  for (const part of compressed) size += part.length;
-  const idat = new Uint8Array(size);
-  let offset = 0;
   for (const part of compressed) {
-    idat.set(part, offset);
-    offset += part.length;
-  }
-  const ihdr = new Uint8Array(13);
-  const view = new DataView(ihdr.buffer);
-  view.setUint32(0, outW);
-  view.setUint32(4, outH);
-  ihdr[8] = 8;
-  ihdr[9] = 6;
-  const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-  const parts = [signature, pngChunk("IHDR", ihdr)];
-  const chunkSize = 1024 * 1024;
-  for (let i = 0; i < idat.length; i += chunkSize) {
-    parts.push(pngChunk("IDAT", idat.subarray(i, i + chunkSize)));
+    const chunkSize = 1024 * 1024;
+    for (let i = 0; i < part.length; i += chunkSize) {
+      parts.push(pngChunk("IDAT", part.subarray(i, i + chunkSize)));
+    }
   }
   parts.push(pngChunk("IEND", new Uint8Array()));
   const blob = new Blob(parts, { type: "image/png" });
@@ -668,6 +670,138 @@ function paintStrip(ctx, bitmap, x, y, blend) {
   if (fresh > 0) ctx.drawImage(bitmap, 0, blend, width, fresh, x, y, width, fresh);
 }
 
+function paintInner(ctx, scene) {
+  const { outScale, layout, placed, decoded, fullWidth } = scene;
+  const first = decoded.get(0);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, Math.round(fullWidth * outScale), Math.round(layout.height * outScale));
+  ctx.drawImage(
+    first,
+    0,
+    0,
+    first.width,
+    layout.anchor,
+    0,
+    0,
+    Math.round(first.width * outScale),
+    Math.round(layout.anchor * outScale),
+  );
+  let y = layout.anchor * outScale;
+  let stripWidth = 0;
+  let stripColumn = 0;
+  for (const strip of placed) {
+    const bitmap = decoded.get(strip.index);
+    const skip = strip.blend || 0;
+    const blend = scene.blendSeams && outScale > 0.999 ? skip : 0;
+    const drawH = Math.max(1, strip.height - skip);
+    if (!stripWidth) {
+      stripWidth = strip.width;
+      stripColumn = strip.column;
+    }
+    if (blend >= 2) {
+      paintStrip(ctx, bitmap, strip.column, y, blend);
+    } else {
+      ctx.drawImage(
+        bitmap,
+        0,
+        skip,
+        strip.width,
+        drawH,
+        Math.round(strip.column * outScale),
+        Math.round(y),
+        Math.round(strip.width * outScale),
+        Math.max(1, Math.round(drawH * outScale)),
+      );
+    }
+    y += drawH * outScale;
+  }
+  if (stripWidth >= 2 && layout.extra > 0) {
+    const sides = sidebarColumns(fullWidth, stripColumn, stripWidth);
+    const fromY = layout.anchor * outScale;
+    const listBottom = layout.footerY * outScale;
+    const stretch = (side) => {
+      if (!side || listBottom <= fromY) return;
+      ctx.drawImage(
+        first,
+        side.x,
+        Math.max(0, layout.anchor - 1),
+        side.width,
+        1,
+        Math.round(side.x * outScale),
+        Math.round(fromY),
+        Math.max(1, Math.round(side.width * outScale)),
+        Math.max(1, Math.round(listBottom - fromY)),
+      );
+    };
+    stretch(sides.left);
+    stretch(sides.right);
+  }
+  if (layout.footer > 0) {
+    ctx.drawImage(
+      first,
+      0,
+      layout.anchor,
+      first.width,
+      layout.footer,
+      0,
+      Math.round(layout.footerY * outScale),
+      Math.round(first.width * outScale),
+      Math.max(1, Math.round(layout.footer * outScale)),
+    );
+  }
+}
+
+async function encodePainted(width, height, paint) {
+  const stream = new CompressionStream("deflate");
+  const writer = stream.writable.getWriter();
+  const reader = stream.readable.getReader();
+  const compressed = [];
+  const pump = (async () => {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      compressed.push(value);
+    }
+  })();
+  const bandLimit = workingTileHeight(width);
+  let written = 0;
+  while (written < height) {
+    const bandH = Math.min(bandLimit, height - written);
+    const canvas = new OffscreenCanvas(width, bandH);
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.translate(0, -written);
+    paint(ctx);
+    const pixels = ctx.getImageData(0, 0, width, bandH).data;
+    const stride = width * 4;
+    for (let y = 0; y < bandH; y += 1) {
+      const row = new Uint8Array(1 + stride);
+      row.set(pixels.subarray(y * stride, (y + 1) * stride), 1);
+      await writer.ready;
+      await writer.write(row);
+    }
+    canvas.width = 0;
+    canvas.height = 0;
+    written += bandH;
+  }
+  await writer.close();
+  await pump;
+  const ihdr = new Uint8Array(13);
+  const view = new DataView(ihdr.buffer);
+  view.setUint32(0, width);
+  view.setUint32(4, height);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk("IHDR", ihdr)];
+  for (const part of compressed) {
+    const chunkSize = 1024 * 1024;
+    for (let i = 0; i < part.length; i += chunkSize) parts.push(pngChunk("IDAT", part.subarray(i, i + chunkSize)));
+  }
+  parts.push(pngChunk("IEND", new Uint8Array()));
+  const blob = new Blob(parts, { type: "image/png" });
+  if (!blob.size) throw new Error(t("imageTooBig"));
+  return blob;
+}
+
 async function composeInner(tiles, cssWidth) {
   const sizes = tiles.map((tile) => pngSize(tile.bytes));
   if (!sizes[0]?.width) throw new Error(t("noImage"));
@@ -688,82 +822,33 @@ async function composeInner(tiles, cssWidth) {
     extra += sizes[i].height - (tiles[i].blend || 0);
   }
   const layout = innerComposition(sizes[0].height, anchor, extra);
-  const fitted = fitCaptureSize(fullWidth, layout.height);
-  const outScale = fitted.scale;
-  const width = fitted.width;
-  const height = fitted.height;
-  const canvas = new OffscreenCanvas(width, height);
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, width, height);
+  const planned = planOutputSize(fullWidth, layout.height);
+  const outScale = planned.scaled ? planned.scale : 1;
+  const width = planned.width;
+  const height = planned.height;
   const first = await loadPng(tiles[0].bytes);
   tiles[0].bytes = null;
-  ctx.drawImage(first, 0, 0, first.width, layout.anchor, 0, 0, Math.round(first.width * outScale), Math.round(layout.anchor * outScale));
-  let y = layout.anchor;
-  let stripWidth = 0;
-  let stripColumn = 0;
+  const decoded = new Map();
+  decoded.set(0, first);
   for (const strip of placed) {
-    const bitmap = await loadPng(tiles[strip.index].bytes);
+    decoded.set(strip.index, await loadPng(tiles[strip.index].bytes));
     tiles[strip.index].bytes = null;
-    const skip = strip.blend || 0;
-    const blend = outScale > 0.999 ? skip : 0;
-    if (!stripWidth) {
-      stripWidth = strip.width;
-      stripColumn = strip.column;
+  }
+  try {
+    if (!planned.scaled && fitsWorkingCanvas(width, height)) {
+      const canvas = new OffscreenCanvas(width, height);
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      paintInner(ctx, { width, height, outScale, layout, placed, decoded, fullWidth, blendSeams: true });
+      const blob = new Blob([await encodeImageData(ctx.getImageData(0, 0, width, height))], { type: "image/png" });
+      return { blob, width, height, scaled: false, reason: "" };
     }
-    if (blend >= 2) {
-      paintStrip(ctx, bitmap, strip.column, y, blend);
-    } else {
-      ctx.drawImage(
-        bitmap,
-        0,
-        skip,
-        strip.width,
-        Math.max(1, strip.height - skip),
-        Math.round(strip.column * outScale),
-        Math.round(y * outScale),
-        Math.round(strip.width * outScale),
-        Math.max(1, Math.round((strip.height - skip) * outScale)),
-      );
-    }
-    y += strip.height - skip;
+    const blob = await encodePainted(width, height, (ctx) => {
+      paintInner(ctx, { width, height, outScale, layout, placed, decoded, fullWidth });
+    });
+    return { blob, width, height, scaled: planned.scaled, reason: planned.reason };
+  } finally {
+    for (const bitmap of decoded.values()) bitmap.close?.();
   }
-  if (stripWidth >= 2 && layout.extra > 0) {
-    const sides = sidebarColumns(fullWidth, stripColumn, stripWidth);
-    const fromY = Math.round(layout.anchor * outScale);
-    const listBottom = Math.round(layout.footerY * outScale);
-    const stretch = (side) => {
-      if (!side || listBottom <= fromY) return;
-      ctx.drawImage(
-        first,
-        side.x,
-        Math.max(0, layout.anchor - 1),
-        side.width,
-        1,
-        Math.round(side.x * outScale),
-        fromY,
-        Math.max(1, Math.round(side.width * outScale)),
-        listBottom - fromY,
-      );
-    };
-    stretch(sides.left);
-    stretch(sides.right);
-  }
-  if (layout.footer > 0) {
-    ctx.drawImage(
-      first,
-      0,
-      layout.anchor,
-      first.width,
-      layout.footer,
-      0,
-      Math.round(layout.footerY * outScale),
-      Math.round(first.width * outScale),
-      Math.max(1, Math.round(layout.footer * outScale)),
-    );
-  }
-  const blob = new Blob([await encodeImageData(ctx.getImageData(0, 0, width, height))], { type: "image/png" });
-  return { blob, width, height, scaled: fitted.scaled };
 }
 
 async function readScroller(tabId) {
@@ -1243,6 +1328,7 @@ async function capture(tab) {
     jobs.set(tabId, { url: tab.url || tab.pendingUrl || "", navigated: false });
     await showProgress(tabId, 1, 1, "prepare");
     const info = await evaluate(tabId, preparePage, [viewportArea, chooseScrollMode, findMarkedScroller]);
+    if (jobs.has(tabId)) jobs.get(tabId).docUrl = info.docUrl || "";
     const started = Date.now();
     console.info(
       "[page-to-pdf] page",
@@ -1289,6 +1375,7 @@ async function capture(tab) {
       width: image.width,
       height: image.height,
       scaled: image.scaled,
+      scaleReason: image.reason || "",
       truncated: Boolean(info.truncated || shot.truncated),
       incomplete: Boolean(shot.incomplete),
       title: safeName(tab.title),
@@ -1336,13 +1423,11 @@ function startKeepAlive() {
   };
   tick();
   keepAliveTimer = setInterval(tick, 20000);
-  chrome.alarms?.create("page-to-pdf-keepalive", { delayInMinutes: 0.4, periodInMinutes: 0.4 }).catch(() => {});
 }
 
 function stopKeepAlive() {
   if (keepAliveTimer) clearInterval(keepAliveTimer);
   keepAliveTimer = null;
-  chrome.alarms?.clear("page-to-pdf-keepalive").catch(() => {});
 }
 
 releaseStuckDebuggers();
@@ -1363,7 +1448,7 @@ chrome.action.onClicked.addListener((tab) => {
     const id = crypto.randomUUID();
     const message = humanError(error);
     try {
-      await putShot(id, { error: message, title: safeName(tab.title), created: Date.now() });
+      await putShot(id, { errorCode: sanitizeStoredError(message), title: safeName(tab.title), created: Date.now() });
       await openResult(id);
     } catch {
       /* nowhere to report */
@@ -1373,7 +1458,7 @@ chrome.action.onClicked.addListener((tab) => {
 
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   const job = jobs.get(tabId);
-  if (!job || !info.url || info.url === job.url) return;
+  if (!job || !info.url || sameDocumentUrl(info.url, job.url)) return;
   job.navigated = true;
   aborted.add(tabId);
 });

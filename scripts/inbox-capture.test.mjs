@@ -7,7 +7,7 @@ import puppeteer from "puppeteer-core";
 
 const html = fs.readFileSync(new URL("../tests/fixtures/inbox.html", import.meta.url), "utf8");
 const groupsHtml = fs.readFileSync(new URL("../tests/fixtures/groups.html", import.meta.url), "utf8");
-const ext = fileURLToPath(new URL("../extension/", import.meta.url));
+const ext = process.env.PAGE_TO_PDF_EXT || fileURLToPath(new URL("../extension/", import.meta.url));
 
 function swatchColor(n) {
   return [20 + ((n * 47) % 200), 20 + ((n * 89) % 200), 20 + ((n * 131) % 200)];
@@ -30,6 +30,7 @@ test("row swatches are far enough apart to tell 60 rows apart", () => {
 });
 
 async function resolveChrome() {
+  if (process.env.PAGE_TO_PDF_NO_CHROME === "1") return null;
   const fromEnv = process.env.CHROME_PATH;
   if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
   try {

@@ -6,9 +6,10 @@ import test from "node:test";
 import puppeteer from "puppeteer-core";
 
 const html = fs.readFileSync(new URL("../tests/fixtures/feed.html", import.meta.url));
-const ext = fileURLToPath(new URL("../extension/", import.meta.url));
+const ext = process.env.PAGE_TO_PDF_EXT || fileURLToPath(new URL("../extension/", import.meta.url));
 
 async function resolveChrome() {
+  if (process.env.PAGE_TO_PDF_NO_CHROME === "1") return null;
   const fromEnv = process.env.CHROME_PATH;
   if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
   try {

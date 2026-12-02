@@ -19,12 +19,31 @@ export async function preparePage() {
   const CAP = 30000;
 
   function promoteImages() {
-    for (const img of document.images) {
+    const images = [];
+    const walk = (node) => {
+      if (!node?.querySelectorAll) return;
+      for (const img of node.querySelectorAll("img")) images.push(img);
+      for (const el of node.querySelectorAll("*")) {
+        if (el.shadowRoot) walk(el.shadowRoot);
+      }
+    };
+    walk(document);
+    for (const img of images) {
+      if (!img.hasAttribute("data-wp-img")) {
+        img.setAttribute(
+          "data-wp-img",
+          JSON.stringify({
+            src: img.hasAttribute("src") ? img.getAttribute("src") : null,
+            srcset: img.hasAttribute("srcset") ? img.getAttribute("srcset") : null,
+            loading: img.hasAttribute("loading") ? img.getAttribute("loading") : null,
+          }),
+        );
+      }
       const lazy =
         img.getAttribute("data-src") ||
         img.getAttribute("data-lazy-src") ||
         img.getAttribute("data-original");
-      if (lazy && (!img.getAttribute("src") || img.src.startsWith("data:"))) {
+      if (lazy && (!img.getAttribute("src") || String(img.src || "").startsWith("data:"))) {
         img.src = lazy;
       }
       const srcset = img.getAttribute("data-srcset");
@@ -98,7 +117,7 @@ export async function preparePage() {
     walkSticky(scroller.el);
     for (const el of sticky) {
       if (getComputedStyle(el).position !== "sticky") continue;
-      el.setAttribute("data-wp-sticky", el.style.position || "");
+      el.setAttribute("data-wp-sticky", el.getAttribute("style") || "");
       el.style.setProperty("position", "static", "important");
     }
   }
@@ -116,8 +135,11 @@ export async function preparePage() {
   if (document.body && document.documentElement.dataset.wpBodyScroll === undefined) {
     document.documentElement.dataset.wpBodyScroll = document.body.style.scrollBehavior || "";
   }
+  if (document.documentElement.dataset.wpHtmlStyle === undefined) {
+    document.documentElement.dataset.wpHtmlStyle = document.documentElement.getAttribute("style") || "";
+  }
   document.documentElement.dataset.wpDoc = location.href;
-  document.documentElement.style.scrollBehavior = "auto";
+  document.documentElement.style.setProperty("scroll-behavior", "auto", "important");
 
   if (!document.getElementById("wp-hide-style")) {
     const style = document.createElement("style");
@@ -515,10 +537,25 @@ export function restorePage() {
   document.getElementById("wp-progress-style")?.remove();
   document.documentElement.classList.remove("wp-capturing");
   delete document.documentElement.dataset.wpOverlays;
+  forEachDeep(document, "[data-wp-img]", (img) => {
+    let record = {};
+    try {
+      record = JSON.parse(img.getAttribute("data-wp-img") || "{}");
+    } catch {
+      record = {};
+    }
+    if (record.src == null) img.removeAttribute("src");
+    else img.setAttribute("src", record.src);
+    if (record.srcset == null) img.removeAttribute("srcset");
+    else img.setAttribute("srcset", record.srcset);
+    if (record.loading == null) img.removeAttribute("loading");
+    else img.setAttribute("loading", record.loading);
+    img.removeAttribute("data-wp-img");
+  });
   forEachDeep(document, "[data-wp-sticky]", (el) => {
-    const previous = el.getAttribute("data-wp-sticky") || "";
-    el.style.removeProperty("position");
-    if (previous) el.style.position = previous;
+    const previous = el.getAttribute("data-wp-sticky");
+    if (previous) el.setAttribute("style", previous);
+    else el.removeAttribute("style");
     el.removeAttribute("data-wp-sticky");
   });
   forEachDeep(document, "[data-wp-saved-scroll]", (el) => {
@@ -537,6 +574,12 @@ export function restorePage() {
     if (bodyBehavior) document.body.style.scrollBehavior = bodyBehavior;
     else document.body.style.removeProperty("scroll-behavior");
     delete document.documentElement.dataset.wpBodyScroll;
+  }
+  const htmlStyle = document.documentElement.dataset.wpHtmlStyle;
+  if (htmlStyle !== undefined) {
+    if (htmlStyle) document.documentElement.setAttribute("style", htmlStyle);
+    else document.documentElement.removeAttribute("style");
+    delete document.documentElement.dataset.wpHtmlStyle;
   }
   delete document.documentElement.dataset.wpDoc;
   const y = Number(document.documentElement.dataset.wpScroll || 0);

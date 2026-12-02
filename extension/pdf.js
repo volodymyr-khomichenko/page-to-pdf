@@ -5,24 +5,34 @@ export const A4 = { width: 595.28, height: 841.89 };
 /** One canvas above this size can crash the tab while a single-page PDF is encoded. */
 export const ONE_PAGE_PDF_LIMIT = { maxEdge: 8192, maxPixels: 8_000_000 };
 
-/** Largest JPEG that stays inside the one-page PDF budget, keeping the aspect ratio. */
-export function fitOnePageImage(width, height) {
+/** Separate from the one-page PDF cap. An A4 slice stays sharp until this canvas budget. */
+export const A4_SLICE_LIMIT = { maxEdge: 16384, maxPixels: 32_000_000 };
+
+function fitBox(width, height, limit) {
   const srcW = Math.max(1, Math.round(width));
   const srcH = Math.max(1, Math.round(height));
   let scale = 1;
-  if (srcW > ONE_PAGE_PDF_LIMIT.maxEdge) scale = ONE_PAGE_PDF_LIMIT.maxEdge / srcW;
-  if (srcH * scale > ONE_PAGE_PDF_LIMIT.maxEdge) scale = Math.min(scale, ONE_PAGE_PDF_LIMIT.maxEdge / srcH);
-  if (srcW * srcH * scale * scale > ONE_PAGE_PDF_LIMIT.maxPixels) {
-    scale = Math.min(scale, Math.sqrt(ONE_PAGE_PDF_LIMIT.maxPixels / (srcW * srcH)));
+  if (srcW > limit.maxEdge) scale = limit.maxEdge / srcW;
+  if (srcH * scale > limit.maxEdge) scale = Math.min(scale, limit.maxEdge / srcH);
+  if (srcW * srcH * scale * scale > limit.maxPixels) {
+    scale = Math.min(scale, Math.sqrt(limit.maxPixels / (srcW * srcH)));
   }
   let outW = Math.max(1, Math.floor(srcW * scale));
   let outH = Math.max(1, Math.floor(srcH * scale));
-  if (outW * outH > ONE_PAGE_PDF_LIMIT.maxPixels) {
-    const again = Math.sqrt(ONE_PAGE_PDF_LIMIT.maxPixels / (outW * outH));
-    outW = Math.max(1, Math.floor(outW * again));
-    outH = Math.max(1, Math.floor(outH * again));
+  if (outW * outH > limit.maxPixels) {
+    outH = Math.max(1, Math.floor(limit.maxPixels / outW));
   }
   return { width: outW, height: outH, scaled: outW !== srcW || outH !== srcH };
+}
+
+/** Largest JPEG that stays inside the one-page PDF budget, keeping the aspect ratio. */
+export function fitOnePageImage(width, height) {
+  return fitBox(width, height, ONE_PAGE_PDF_LIMIT);
+}
+
+/** JPEG size for one A4 slice. Does not use the one-page PDF limit. */
+export function fitA4Slice(width, height) {
+  return fitBox(width, height, A4_SLICE_LIMIT);
 }
 
 function fmt(n) {

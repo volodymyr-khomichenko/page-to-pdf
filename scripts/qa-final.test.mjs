@@ -8,7 +8,7 @@ import test from "node:test";
 import puppeteer from "puppeteer-core";
 import { fitOnePageImage, ONE_PAGE_PDF_LIMIT } from "../extension/pdf.js";
 
-const ext = fileURLToPath(new URL("../extension/", import.meta.url));
+const ext = process.env.PAGE_TO_PDF_EXT || fileURLToPath(new URL("../extension/", import.meta.url));
 const pages = {
   "/long": `<!doctype html><html><head><meta charset="utf-8"><title>Long</title>
     <style>html,body{margin:0;background:#fff} footer{height:36px;background:#cc2200}</style></head>
@@ -20,6 +20,7 @@ const pages = {
 };
 
 async function resolveChrome() {
+  if (process.env.PAGE_TO_PDF_NO_CHROME === "1") return null;
   const fromEnv = process.env.CHROME_PATH;
   if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
   for (const candidate of ["/usr/bin/google-chrome", "/usr/bin/chromium", "/opt/pw-browsers/chromium-1248/chrome-linux64/chrome"]) {
@@ -73,14 +74,6 @@ test("final qa: close, switch, cancel, tall pdf, delete", { timeout: 180000 }, a
     );
     const worker = await workerTarget.worker();
     const page = (await browser.pages())[0] || (await browser.newPage());
-
-    async function captureHere() {
-      await page.bringToFront();
-      return worker.evaluate(async () => {
-        const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        return globalThis.__capture(tab);
-      });
-    }
 
     await page.goto(`${origin}/long`, { waitUntil: "load" });
     await page.bringToFront();
@@ -282,8 +275,12 @@ test("final qa: close, switch, cancel, tall pdf, delete", { timeout: 180000 }, a
     const pngFile = await download("#png");
     const oneFile = await download("#pdf");
     const a4File = await download("#a4");
-    const alive = await result.$eval("#png", (node) => node.textContent);
-    assert.equal(alive, "PNG");
+    const pngReady = await result.$eval("#png", (node) => ({
+      disabled: node.disabled,
+      busy: /Preparing/i.test(node.textContent || ""),
+    }));
+    assert.equal(pngReady.disabled, false);
+    assert.equal(pngReady.busy, false);
     assert.equal(fs.readFileSync(pngFile).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
     const onePdf = fs.readFileSync(oneFile).toString("latin1");
     const a4Pdf = fs.readFileSync(a4File).toString("latin1");

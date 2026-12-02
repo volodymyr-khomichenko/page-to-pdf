@@ -3,7 +3,7 @@
   "name": "Page to PDF — Full Page Screenshot",
   "description": "__MSG_appDesc__",
   "default_locale": "en",
-  "version": "1.0.26",
+  "version": "1.0.27",
   "homepage_url": "https://page-to-pdf-screenshot.vercel.app/",
   "action": {
     "default_title": "__MSG_actionTitle__",
@@ -17,7 +17,7 @@
     "service_worker": "background.js",
     "type": "module"
   },
-  "permissions": ["debugger", "activeTab", "alarms"],
+  "permissions": ["debugger", "activeTab"],
   "commands": {
     "_execute_action": {
       "suggested_key": {
