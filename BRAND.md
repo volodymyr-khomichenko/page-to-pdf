@@ -35,6 +35,7 @@ Match khomichenko.com: **Roboto** at 400, 500, and 700, then Arial, then sans-se
 ## Shape and UI
 
 - Buttons: 3px corner radius, min-height 44px, uppercase, bold. Primary is a solid accent. Secondary is a white fill with an accent border.
+- The result toolbar uses 30px buttons and 16px action icons so the preview can use more of the window. Privacy and Delete use quiet text controls.
 - Panels and the result image use a 1px `#DCE1EA` border. No large shadows, no pills (`border-radius: 999px`).
 - Spacing stays on the existing landing rhythm: page padding, sections separated by a top border.
 - During capture, a white full-screen notice stays still in the browser top layer (a modal dialog), so page scroll and the moving cursor cannot carry it away. English only, centered: “Screenshot in progress”, then “Do not move the mouse. Do not scroll, click, or switch tabs.”, then the part number and a progress bar. Accent card, white type, 3px radius. It is hidden only for the instant of each shot. Do not change how slices are taken.

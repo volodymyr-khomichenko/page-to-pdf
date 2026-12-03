@@ -84,7 +84,7 @@ export const englishCopy: LandingCopy = {
   ],
   previewTitle: "Dashboard",
   privacyNote:
-    "Screenshots are stored only in this browser. The page address is not saved. The five most recent successful screenshots stay until you delete them. A failed capture does not replace them. Nothing is uploaded. Copy and Open in AI put the image on the clipboard; it is sent only if you paste it.",
+    "Screenshots are stored only in this browser. It keeps up to five recent successful screenshots. New successful captures replace the oldest, and failed captures do not replace them. The page address is not stored. Copy puts the original PNG on the clipboard. Nothing is uploaded.",
 };
 
 export const ukrainianCopy: LandingCopy = {
@@ -137,7 +137,7 @@ export const ukrainianCopy: LandingCopy = {
   ],
   previewTitle: "Кабінет",
   privacyNote:
-    "Знімки зберігаються лише в цьому браузері. Адреса сторінки не зберігається. П’ять останніх вдалих знімків лишаються, поки ви не видалите їх. Невдала спроба їх не замінює. Нічого не відправляється. «Копіювати» і «Відкрити в AI» кладуть знімок у буфер; він потрапляє в чат, лише якщо ви його вставите.",
+    "Знімки зберігаються лише в цьому браузері. Браузер зберігає до п’яти останніх вдалих знімків. Нові вдалі знімки витісняють найстаріші, а невдалі спроби їх не замінюють. Адреса сторінки не зберігається. «Копіювати» кладе оригінальний PNG у буфер. Нічого не надсилається.",
 };
 
 const SITE = "https://page-to-pdf-screenshot.vercel.app";

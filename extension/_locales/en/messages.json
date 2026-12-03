@@ -20,7 +20,7 @@
     "description": "Result tab title."
   },
   "privacy": {
-    "message": "Privacy policy",
+    "message": "Privacy",
     "description": "Link label."
   },
   "pngButton": {
@@ -103,37 +103,38 @@
     "message": "Screenshot deleted from this browser.",
     "description": "Shown after the local screenshot is deleted."
   },
-  "staysInBrowser": {
-    "message": "Stored only on this computer, never uploaded. The page address is not saved. The five most recent successful screenshots stay until you delete them. A failed capture does not replace them. Copy and Open in AI put the image on the clipboard; it is sent only if you paste it.",
-    "description": "Privacy note. Five local screenshots, delete, and clipboard copy."
+  "privacyPolicy": {
+    "message": "Privacy policy"
   },
-  "shareTitle": {
-    "message": "Open in AI",
-    "description": "Label for the buttons that copy the screenshot and open an AI chat."
+  "privacyDetails": {
+    "message": "This browser keeps up to five successful screenshots. New captures replace the oldest, and failed captures don’t replace them. Delete removes this screenshot from browser storage. Copied images and downloaded files stay separate."
   },
-  "shareHint": {
-    "message": "Click → Paste",
-    "description": "Short instruction beside the Ctrl+V and Command+V keys."
+  "localStorageNote": {
+    "message": "Stored in this browser"
   },
-  "openTip": {
-    "message": "Click an AI assistant to copy your screenshot and open the selected service. Then paste it into your chat using Ctrl+V or ⌘V.",
-    "description": "Tooltip on the information icon next to Open in AI."
+  "savePdf": {
+    "message": "Save as PDF"
+  },
+  "saveImage": {
+    "message": "Save or copy image"
+  },
+  "screenshotManagement": {
+    "message": "Screenshot management"
   },
   "copied": {
-    "message": "Copied to clipboard.",
-    "description": "Shown after the Copy button puts the PNG on the clipboard."
+    "message": "Image copied. Paste with $SHORTCUT$.",
+    "placeholders": {
+      "shortcut": {
+        "content": "$1",
+        "example": "Ctrl+V"
+      }
+    }
   },
-  "shareCopied": {
-    "message": "Screenshot copied!",
-    "description": "Shown after an AI button copies the PNG, before the site opens."
+  "pasteKeys": {
+    "message": "Ctrl+V or Cmd+V"
   },
-  "tabFailed": {
-    "message": "Screenshot copied, but the site did not open.",
-    "description": "The PNG is on the clipboard, but the AI tab could not be opened."
-  },
-  "shareFailed": {
-    "message": "Could not copy the screenshot. Download the PNG and add that file in the chat.",
-    "description": "Clipboard failed. The person downloads the PNG themselves."
+  "copyFailed": {
+    "message": "Could not copy the image. Use Download to save the PNG instead."
   },
   "pdfScaled": {
     "message": "The one-page PDF was scaled down so a very tall page would not crash the browser.",

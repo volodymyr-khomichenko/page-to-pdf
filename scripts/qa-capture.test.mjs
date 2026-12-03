@@ -251,9 +251,10 @@ test("qa capture: pages, zoom, exports, delete, lock, restore", { timeout: 18000
     );
     const result = await resultTarget.page();
     await result.waitForSelector("#png:not([disabled])", { timeout: 10000 });
-    const status = await result.$eval("#status", (node) => node.textContent);
-    assert.match(status, /this computer/i);
-    assert.doesNotMatch(status, /30,000|not reached/i);
+    const storageNote = await result.$eval("#storage-note", (node) => node.textContent);
+    assert.match(storageNote, /stored in this browser/i);
+    const meta = await result.$eval("#meta", (node) => node.textContent);
+    assert.doesNotMatch(meta, /30,000|not reached/i);
     const client = await result.createCDPSession();
     await client.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: downloadDir });
     async function download(selector) {

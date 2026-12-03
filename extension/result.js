@@ -4,50 +4,37 @@ import { deleteShot, getShot } from "./idb.js";
 
 const status = document.querySelector("#status");
 const meta = document.querySelector("#meta");
+const storageNote = document.querySelector("#storage-note");
 const image = document.querySelector("#shot");
 const pngButton = document.querySelector("#png");
 const copyButton = document.querySelector("#copy");
 const pdfButton = document.querySelector("#pdf");
 const a4Button = document.querySelector("#a4");
 const deleteButton = document.querySelector("#delete");
-const shareLabel = document.querySelector("#share-label");
-const shareHint = document.querySelector("#share-hint");
-const shareButtons = [...document.querySelectorAll("[data-ai]")];
-const controls = [pngButton, copyButton, pdfButton, a4Button, deleteButton, ...shareButtons];
-
-const AI_PAGES = {
-  chatgpt: "https://chatgpt.com/",
-  gemini: "https://gemini.google.com/",
-  grok: "https://grok.com/",
-  claude: "https://claude.ai/",
-};
+const controls = [pngButton, copyButton, pdfButton, a4Button, deleteButton];
 
 const id = new URLSearchParams(location.search).get("id");
 let shot = null;
 let bitmap = null;
+let copying = false;
 
-function t(key) {
-  return chrome.i18n.getMessage(key) || key;
+function t(key, substitutions) {
+  return chrome.i18n.getMessage(key, substitutions) || key;
 }
 
-document.documentElement.lang = chrome.i18n.getUILanguage() || "en";
+document.documentElement.lang = chrome.i18n.getUILanguage().split("-")[0] === "uk" ? "uk" : "en";
 document.title = t("resultTitle");
-for (const [selector, key] of [
-  ["#png", "pngButton"],
-  ["#copy", "copyPng"],
-  ["#pdf", "pdfOnePage"],
-  ["#a4", "pdfA4"],
-]) {
-  document.querySelector(`${selector} .label`).textContent = t(key);
+for (const node of document.querySelectorAll("[data-i18n]")) {
+  node.textContent = t(node.dataset.i18n);
 }
-document.querySelector("#delete").textContent = t("deleteShot");
-document.querySelector(".privacy").textContent = t("privacy");
-shareLabel.textContent = t("shareTitle");
-shareHint.textContent = t("shareHint");
-document.querySelector("#open-tip").textContent = t("openTip");
-document.querySelector(".info").setAttribute("aria-label", t("openTip"));
 image.alt = t("shotAlt");
-status.textContent = t("opening");
+
+const privacy = document.querySelector(".privacy");
+privacy.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !privacy.open) return;
+  privacy.open = false;
+  privacy.querySelector("summary").focus();
+});
 
 function downloadBlob(blob, name) {
   const link = document.createElement("a");
@@ -138,55 +125,29 @@ async function withBusy(button, work) {
 }
 
 async function copyPng(blob) {
-  const png = new Blob([await blob.arrayBuffer()], { type: "image/png" });
-  if (!navigator.clipboard?.write || typeof ClipboardItem !== "function") throw new Error("clipboard");
+  const png = blob.type === "image/png" ? blob : blob.slice(0, blob.size, "image/png");
   await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
 }
 
-async function shareTo(url) {
-  for (const node of shareButtons) node.disabled = true;
-  try {
-    window.focus();
-    await Promise.race([
-      copyPng(shot.blob),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("clipboard")), 12000)),
-    ]);
-    status.hidden = false;
-    status.textContent = t("shareCopied");
-    try {
-      await chrome.tabs.create({ url });
-    } catch {
-      status.textContent = t("tabFailed");
-    }
-  } catch {
-    status.hidden = false;
-    status.textContent = t("shareFailed");
-  } finally {
-    if (shot) for (const node of shareButtons) node.disabled = false;
-  }
-}
-
-for (const button of shareButtons) {
-  button.addEventListener("click", () => {
-    const url = AI_PAGES[button.dataset.ai];
-    if (!shot || !url) return;
-    shareTo(url);
-  });
+function pasteShortcut() {
+  const platform = navigator.userAgentData?.platform || navigator.platform;
+  if (/mac|iphone|ipad/i.test(platform)) return "Cmd+V";
+  if (/win|linux|cros|chrome os/i.test(platform)) return "Ctrl+V";
+  return t("pasteKeys");
 }
 
 copyButton.addEventListener("click", async () => {
-  if (!shot) return;
-  copyButton.disabled = true;
+  if (!shot || copying) return;
+  const current = shot;
+  copying = true;
+  status.textContent = "";
   try {
-    window.focus();
-    await copyPng(shot.blob);
-    status.hidden = false;
-    status.textContent = t("copied");
+    await copyPng(current.blob);
+    if (shot === current) status.textContent = t("copied", pasteShortcut());
   } catch {
-    status.hidden = false;
-    status.textContent = t("shareFailed");
+    if (shot === current) status.textContent = t("copyFailed");
   } finally {
-    if (shot) copyButton.disabled = false;
+    copying = false;
   }
 });
 
@@ -219,6 +180,7 @@ deleteButton.addEventListener("click", async () => {
     image.removeAttribute("src");
     image.hidden = true;
     meta.textContent = "";
+    storageNote.hidden = true;
     status.hidden = false;
     status.textContent = t("shotDeleted");
     for (const button of controls) button.disabled = true;
@@ -263,7 +225,8 @@ if (!id) {
       }
       image.src = URL.createObjectURL(stored.blob);
       image.hidden = false;
-      status.textContent = t("staysInBrowser");
+      status.textContent = "";
+      storageNote.hidden = false;
       for (const button of controls) button.disabled = false;
     })
     .catch((error) => {

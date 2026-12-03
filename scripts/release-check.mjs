@@ -9,7 +9,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const required = [
   ["scripts/capture-audit.test.mjs", ["1262×24000 stays native", "2400×7300 stays native", "900×7000 stays native"]],
   ["scripts/qa-capture.test.mjs", ["qa capture"]],
-  ["scripts/share-ai.test.mjs", ["share to AI"]],
+  ["scripts/result-toolbar.test.mjs", ["result toolbar separates exports"]],
   ["scripts/document-capture.test.mjs", ["document stitch"]],
   ["scripts/inbox-capture.test.mjs", ["each inbox row"]],
   ["scripts/qa-final.test.mjs", ["final qa"]],
