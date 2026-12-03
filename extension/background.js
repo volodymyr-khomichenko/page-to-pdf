@@ -1,4 +1,4 @@
-import { findMarkedScroller, framesNeedWait, hideOverlays, preparePage, restorePage } from "./page-fns.js";
+import { beginPageCapture, findMarkedScroller, framesNeedWait, hideOverlays, pageElements, preparePage, restorePage } from "./page-fns.js";
 import { chooseScrollMode, contentBox, captureOverlap, seamBandCss, innerScrollTarget, matchBandOffset, nextInnerStrip, sidebarColumns, viewportArea } from "./scroll-plan.js";
 import { captureErrorKind, captureIsIncomplete, fitsWorkingCanvas, innerComposition, isForeignTab, planOutputSize, sameDocumentUrl, sanitizeStoredError, shouldRestoreDocument, workingTileHeight } from "./capture-rules.js";
 import { putShot } from "./idb.js";
@@ -430,11 +430,8 @@ async function settleScroll(tabId, target) {
           const viewport = marked ? marked.clientHeight : window.innerHeight;
           const maxScroll = Math.max(0, root.scrollHeight - viewport);
           const y = Math.min(requested, maxScroll);
-          root.scrollTop = y;
-          if (!marked) {
-            window.scrollTo(0, y);
-            document.documentElement.scrollTop = y;
-          }
+          if (marked) marked.scrollTo({ top: y, behavior: "instant" });
+          else window.scrollTo({ left: 0, top: y, behavior: "instant" });
           requestAnimationFrame(() =>
             requestAnimationFrame(() => {
               setTimeout(() => {
@@ -929,9 +926,10 @@ async function captureInner(tabId, info) {
   const opened = await readScroller(tabId);
   if (!opened) {
     await clearProgress(tabId);
+    const hiddenCount = await hideForSlice(tabId, true);
     return {
       image: await shotToPng([await grabViewport(tabId)]),
-      hidden: [0],
+      hidden: [hiddenCount],
       slices: 1,
       path: "inner-scroll",
       truncated: false,
@@ -941,10 +939,10 @@ async function captureInner(tabId, info) {
   raw = opened;
   box = contentBox(opened);
   clientHeight = Math.max(1, box.height);
-  hidden.push(0);
   await waitForSlice(tabId);
   await sleep(90);
   await concealProgress(tabId);
+  hidden.push(await hideForSlice(tabId, true));
   const first = await grabViewport(tabId);
   await showProgress(tabId, 1, estimated);
   const firstSize = pngSize(first);
@@ -984,6 +982,7 @@ async function captureInner(tabId, info) {
     await waitForSlice(tabId);
     await sleep(90);
     await concealProgress(tabId);
+    const hiddenCount = await hideForSlice(tabId, true);
     const fresh = await readScroller(tabId);
     if (!fresh || Math.abs((fresh.scrollTop || 0) - target) > 2) {
       break;
@@ -1035,7 +1034,7 @@ async function captureInner(tabId, info) {
         pixelX: rect.x,
         blend,
       });
-      hidden.push(0);
+      hidden.push(hiddenCount);
     } else if (scrollTop >= maxScroll - 1) {
       reachedEnd = true;
       break;
@@ -1107,18 +1106,17 @@ async function waitForSlice(tabId) {
   }
 }
 
-async function hideForSlice(tabId) {
-  const report = await evaluate(tabId, hideOverlays);
+async function hideForSlice(tabId, bottomOnly) {
+  const report = await evaluate(tabId, hideOverlays, [pageElements], { bottomOnly });
   if (report?.count) {
     console.info("[page-to-pdf] hidden", report.count, (report.names || []).join(", "));
+    await send(tabId, "Runtime.evaluate", {
+      expression: "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
+      awaitPromise: true,
+      returnByValue: true,
+    });
   }
-  await send(tabId, "Runtime.evaluate", {
-    expression:
-      "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 30))))",
-    awaitPromise: true,
-    returnByValue: true,
-  });
-  return report;
+  return report?.count || 0;
 }
 
 async function captureSurface(tabId, info) {
@@ -1139,12 +1137,6 @@ async function captureSurface(tabId, info) {
     await showProgress(tabId, tiles.length + 1, total);
     const pos = await settleScroll(tabId, target);
     if (!pos.settled) break;
-    if (committed > 0) {
-      const report = await hideForSlice(tabId);
-      hidden.push(report?.count || 0);
-    } else {
-      hidden.push(0);
-    }
     await waitForSlice(tabId);
     const actual = pos.inner ? pos.scrollTop : pos.scrollY;
     const docEnd = Math.min(cssHeight, actual + pos.viewport);
@@ -1152,6 +1144,7 @@ async function captureSurface(tabId, info) {
     if (committed > 0 && docEnd <= committed + 1) break;
     await sleep(90);
     await concealProgress(tabId);
+    hidden.push(await hideForSlice(tabId, committed === 0));
     const tile = await grabViewport(tabId);
     await showProgress(tabId, tiles.length + 1, total);
     if (surfaceTooTall(tile, pos.viewport)) {
@@ -1217,12 +1210,6 @@ async function scrollStitch(tab, cssHeight, info) {
       try {
         await showProgress(tracked.id, slices.length + 1, total);
         const settled = await settleScroll(tracked.id, target);
-        if (committed > 0) {
-          const report = await hideForSlice(tracked.id);
-          hidden.push(report?.count || 0);
-        } else {
-          hidden.push(0);
-        }
         await waitForSlice(tracked.id);
         pos = {
           y: settled.inner ? settled.scrollTop : settled.scrollY,
@@ -1231,6 +1218,7 @@ async function scrollStitch(tab, cssHeight, info) {
           settled: settled.settled !== false,
         };
         await concealProgress(tracked.id);
+        if (pos.settled) hidden.push(await hideForSlice(tracked.id, committed === 0));
       } finally {
         await detach(tracked.id);
       }
@@ -1325,10 +1313,11 @@ async function capture(tab) {
     throwIfAborted(tabId);
     await attach(tabId);
     prepared = true;
-    jobs.set(tabId, { url: tab.url || tab.pendingUrl || "", navigated: false });
+    const job = { url: tab.url || tab.pendingUrl || "", navigated: false };
+    jobs.set(tabId, job);
+    job.docUrl = await evaluate(tabId, beginPageCapture, [], crypto.randomUUID());
     await showProgress(tabId, 1, 1, "prepare");
-    const info = await evaluate(tabId, preparePage, [viewportArea, chooseScrollMode, findMarkedScroller]);
-    if (jobs.has(tabId)) jobs.get(tabId).docUrl = info.docUrl || "";
+    const info = await evaluate(tabId, preparePage, [viewportArea, chooseScrollMode, findMarkedScroller, pageElements]);
     const started = Date.now();
     console.info(
       "[page-to-pdf] page",
@@ -1346,9 +1335,10 @@ async function capture(tab) {
       if (info.scrollMode === "viewport") {
         await showProgress(tabId, 1, 1);
         await concealProgress(tabId);
+        const hiddenCount = await hideForSlice(tabId, true);
         const tile = await grabViewport(tabId);
         await clearProgress(tabId);
-        shot = { image: await shotToPng([tile]), hidden: [0], slices: 1, path: "viewport", incomplete: false };
+        shot = { image: await shotToPng([tile]), hidden: [hiddenCount], slices: 1, path: "viewport", incomplete: false };
       } else if (info.scrollMode === "inner") {
         shot = await captureInner(tabId, info);
       } else {
@@ -1368,7 +1358,8 @@ async function capture(tab) {
     };
     captureMeta.line = `path=${captureMeta.path} scroller=${captureMeta.scroller} slices=${captureMeta.slices} hidden=${captureMeta.hidden.join(",")} ms=${captureMeta.ms}`;
     console.info("[page-to-pdf]", captureMeta.line);
-    await assertSameDocument(tabId, info.docUrl);
+    await assertSameDocument(tabId, job.docUrl);
+    throwIfAborted(tabId);
     const id = crypto.randomUUID();
     await putShot(id, {
       blob: image.blob,

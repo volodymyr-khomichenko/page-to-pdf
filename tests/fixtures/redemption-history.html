@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Redemption history</title>
+<style>
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font: 18px system-ui, sans-serif; color: #17253a; background: #f3f6fb; }
+  main { width: 66%; margin: auto; padding: 98px 0 0; }
+  h1 { margin: 0 0 20px; font-size: 28px; }
+  article { height: 220px; padding: 22px; border-top: 8px solid #acbfe3; background: #fff; }
+  article:nth-of-type(odd) { background: #dbe8ff; }
+  article h2 { margin: 0 0 12px; }
+  article p { margin: 0; }
+  article:nth-of-type(3) p { margin-top: 63px; }
+  #top { position: fixed; inset: 0 0 auto; height: 40px; background: #2849bd; color: white; z-index: 4; }
+  #sticky-top { position: sticky; top: 40px; height: 38px; background: #7153a5; color: white; z-index: 3; }
+  #sidebar { position: fixed; top: 105px; bottom: 125px; left: 18px; width: 95px; background: #176f78; color: white; }
+  #chat { position: fixed; right: 18px; bottom: 19px; width: 58px; height: 58px; background: #b457c7; border-radius: 50%; z-index: 6; }
+  #bottom { height: 84px; display: grid; place-items: center; background: #a81840; color: white; z-index: 5; }
+  [data-mode="fixed"] #bottom, [data-mode="inner"] #bottom, [data-mode="short"] #bottom {
+    position: fixed; inset: auto 0 0;
+  }
+  [data-mode="sticky"] #bottom, #inner-footer { position: sticky; bottom: 0; }
+  #inner-footer { height: 60px; background: #d07022; }
+  [data-mode="inner"] main {
+    height: 520px; overflow-y: auto; margin-top: 110px; padding-top: 0; scroll-behavior: smooth;
+  }
+  [data-mode="clean"] :is(#top, #sticky-top, #sidebar, #chat, #bottom),
+  :not([data-mode="inner"]) > main > #inner-footer { display: none; }
+</style>
+<body>
+<header id="top">Gift dashboard</header>
+<aside id="sidebar">Menu</aside>
+<main>
+  <h1>Redemption history</h1>
+  <div id="sticky-top">Your redeemed gifts</div>
+  <article><h2>Gift 1</h2><p>Redeemed on January 5</p></article>
+  <article><h2>Gift 2</h2><p>Redeemed on January 12</p></article>
+  <article><h2>Gift 3</h2><p>Redemption receipt • Confirmed</p></article>
+  <article><h2>Gift 4</h2><p>Redeemed on February 2</p></article>
+  <article><h2>Gift 5</h2><p>Redeemed on February 13</p></article>
+  <article><h2>Gift 6</h2><p>Redeemed on March 2</p></article>
+  <div id="inner-footer">End of list</div>
+</main>
+<footer id="bottom" style="--fixture: footer">Account actions • Help center</footer>
+<button id="chat" aria-label="Chat"></button>
+<script>
+  document.body.dataset.mode = location.pathname.slice(1);
+  if (document.body.dataset.mode === "short") {
+    for (const article of document.querySelectorAll("article:nth-of-type(n+3)")) article.remove();
+  }
+</script>

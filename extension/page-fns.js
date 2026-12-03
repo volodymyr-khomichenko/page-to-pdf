@@ -15,8 +15,32 @@ export function findMarkedScroller(root = document) {
   return walk(root);
 }
 
+export function* pageElements(root) {
+  for (const el of root.querySelectorAll("*")) {
+    yield el;
+    if (el.shadowRoot) yield* pageElements(el.shadowRoot);
+  }
+}
+
+export function beginPageCapture(captureId) {
+  const html = document.documentElement;
+  html.dataset.wpCapture = captureId;
+  html.dataset.wpDoc = location.href;
+  html.dataset.wpScroll = JSON.stringify([window.scrollX, window.scrollY]);
+  return html.dataset.wpDoc;
+}
+
 export async function preparePage() {
   const CAP = 30000;
+  const html = document.documentElement;
+  const documentRoot = document.scrollingElement || html;
+  const captureId = html.dataset.wpCapture;
+  html.dataset.wpHtmlStyle = JSON.stringify(html.getAttribute("style"));
+  html.style.setProperty("scroll-behavior", "auto", "important");
+
+  function checkPreparing() {
+    if (html.dataset.wpCapture !== captureId) throw new Error("Capture interrupted");
+  }
 
   function promoteImages() {
     const images = [];
@@ -55,7 +79,6 @@ export async function preparePage() {
   promoteImages();
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const documentRoot = document.scrollingElement || document.documentElement;
 
   function scrollerLabel(el) {
     if (!el || el === documentRoot || el === document.documentElement || el === document.body) return "document";
@@ -105,42 +128,35 @@ export async function preparePage() {
   if (scroller.mode === "inner") {
     scroller.el.setAttribute("data-wp-scroller", scroller.name);
     scroller.el.setAttribute("data-wp-saved-scroll", String(scroller.el.scrollTop || 0));
-    const sticky = [];
-    const walkSticky = (node) => {
-      if (!node?.querySelectorAll) return;
-      sticky.push(node);
-      for (const el of node.querySelectorAll("*")) {
-        sticky.push(el);
-        if (el.shadowRoot) walkSticky(el.shadowRoot);
+  }
+
+  function unstick(el) {
+    // Relative positioning retains the normal space and the containing block
+    // for absolute children. Auto insets keep the box at its flow position.
+    el.setAttribute("data-wp-sticky", JSON.stringify(el.getAttribute("style")));
+    el.style.setProperty("position", "relative", "important");
+    el.style.setProperty("inset", "auto", "important");
+  }
+
+  function normalizeSticky() {
+    if (scroller.mode === "inner") {
+      for (const el of pageElements(scroller.el)) {
+        if (getComputedStyle(el).position === "sticky") unstick(el);
       }
-    };
-    walkSticky(scroller.el);
-    for (const el of sticky) {
-      if (getComputedStyle(el).position !== "sticky") continue;
-      el.setAttribute("data-wp-sticky", el.getAttribute("style") || "");
-      el.style.setProperty("position", "static", "important");
+    }
+    for (const el of pageElements(document)) {
+      const style = getComputedStyle(el);
+      if (style.position !== "sticky" || style.bottom === "auto") continue;
+      if (style.top === "auto" || el.matches("footer, [role='contentinfo']")) unstick(el);
     }
   }
-  const root = scroller.el;
-  if (document.documentElement.dataset.wpScroll === undefined) {
-    const documentTop = window.scrollY || documentRoot.scrollTop || 0;
-    document.documentElement.dataset.wpScroll = String(
-      scroller.mode === "inner" ? documentTop : root.scrollTop || 0,
-    );
-  }
-  if (document.documentElement.dataset.wpScrollBehavior === undefined) {
-    document.documentElement.dataset.wpScrollBehavior =
-      document.documentElement.style.scrollBehavior || "";
-  }
-  if (document.body && document.documentElement.dataset.wpBodyScroll === undefined) {
-    document.documentElement.dataset.wpBodyScroll = document.body.style.scrollBehavior || "";
-  }
-  if (document.documentElement.dataset.wpHtmlStyle === undefined) {
-    document.documentElement.dataset.wpHtmlStyle = document.documentElement.getAttribute("style") || "";
-  }
-  document.documentElement.dataset.wpDoc = location.href;
-  document.documentElement.style.setProperty("scroll-behavior", "auto", "important");
 
+  normalizeSticky();
+  const root = scroller.el;
+  function scroll(top) {
+    if (scroller.mode === "inner") root.scrollTo({ top, behavior: "instant" });
+    else window.scrollTo({ left: 0, top, behavior: "instant" });
+  }
   if (!document.getElementById("wp-hide-style")) {
     const style = document.createElement("style");
     style.id = "wp-hide-style";
@@ -155,22 +171,22 @@ export async function preparePage() {
   const maxSteps = Math.ceil(CAP / step) + 8;
   let y = 0;
   for (let i = 0; i < maxSteps && y < CAP; i += 1) {
-    root.scrollTop = y;
-    if (scroller.mode !== "inner") window.scrollTo(0, y);
+    scroll(y);
     await new Promise((resolve) => setTimeout(resolve, 40));
+    checkPreparing();
     promoteImages();
     const grown = root.scrollHeight;
     const goal = Math.min(grown, CAP);
     if (y + step >= goal) {
-      root.scrollTop = Math.min(goal, CAP);
+      scroll(Math.min(goal, CAP));
       await new Promise((resolve) => setTimeout(resolve, 40));
+      checkPreparing();
       const again = root.scrollHeight;
       if (again <= grown + 8 || y + step >= CAP) break;
     }
     y += step;
   }
-  root.scrollTop = 0;
-  if (scroller.mode !== "inner") window.scrollTo(0, 0);
+  scroll(0);
 
   const pending = [...document.images].filter((img) => !img.complete);
   await Promise.race([
@@ -192,28 +208,31 @@ export async function preparePage() {
     ]);
   }
   const warmStart = performance.now();
+  checkPreparing();
+  normalizeSticky();
   const hasFrame = Boolean(document.querySelector("iframe"));
   if (hasFrame) {
     const pause = Math.max(280, Math.floor((scroller.mode === "inner" ? root.clientHeight : vh) * 0.85));
     const warmLimit = Math.min(root.scrollHeight, CAP);
     for (let y = 0; y < warmLimit; y += pause) {
       if (performance.now() - warmStart > 8000) break;
-      root.scrollTop = y;
-      if (scroller.mode === "document") window.scrollTo(0, y);
+      scroll(y);
       await new Promise((resolve) => setTimeout(resolve, 80));
+      checkPreparing();
     }
   }
-  window.scrollTo(0, 0);
-  root.scrollTop = 0;
-  document.documentElement.scrollTop = 0;
+  window.scrollTo({ top: 0, behavior: "instant" });
+  scroll(0);
   await new Promise((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(resolve)),
   );
   await new Promise((resolve) => setTimeout(resolve, 80));
+  checkPreparing();
   if ((window.scrollY || 0) > 1 || (root.scrollTop || 0) > 1) {
-    window.scrollTo(0, 0);
-    root.scrollTop = 0;
+    window.scrollTo({ top: 0, behavior: "instant" });
+    scroll(0);
     await new Promise((resolve) => setTimeout(resolve, 80));
+    checkPreparing();
   }
 
   const fullHeight = root.scrollHeight;
@@ -244,14 +263,19 @@ export async function preparePage() {
     scroller: scroller.name,
     scrollMode: scroller.mode,
     scrollerBox,
-    docUrl: location.href,
   };
 }
 
-export async function hideOverlays() {
+export async function hideOverlays({ bottomOnly }) {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const names = [];
+
+  function saveStyle(el) {
+    if (!el.hasAttribute("data-wp-style")) {
+      el.setAttribute("data-wp-style", JSON.stringify(el.getAttribute("style")));
+    }
+  }
 
   function label(el) {
     const id = el.id ? `#${el.id}` : "";
@@ -321,7 +345,7 @@ export async function hideOverlays() {
     if (!el.hasAttribute("data-wp-style")) {
       const cs = getComputedStyle(el);
       if (cs.display === "none" || cs.visibility === "hidden") return false;
-      el.setAttribute("data-wp-style", el.getAttribute("style") || "");
+      saveStyle(el);
       el.style.setProperty("visibility", "hidden", "important");
       if (hard) el.style.setProperty("overflow", "hidden", "important");
       names.push(label(el));
@@ -334,7 +358,7 @@ export async function hideOverlays() {
       const overflow = getComputedStyle(child).overflowY;
       const spills = overflow === "auto" || overflow === "scroll" || rect.height > box.height + 24 || rect.bottom > vh + 4;
       if (!spills) continue;
-      child.setAttribute("data-wp-style", child.getAttribute("style") || "");
+      saveStyle(child);
       child.style.setProperty("display", "none", "important");
       names.push(label(child));
     }
@@ -342,6 +366,23 @@ export async function hideOverlays() {
   }
 
   if (!document.body) return { count: 0, names: [] };
+  // Tiled captures already contain these page rows, so even keeping a fixed
+  // footer on the final frame would cover content. Hide the whole layer.
+  for (const el of pageElements(document)) {
+    if (el === document.body || el === document.documentElement) continue;
+    const style = getComputedStyle(el);
+    if (style.position !== "fixed" || style.display === "none" || Number(style.opacity) === 0) continue;
+    const rect = el.getBoundingClientRect();
+    const footer = el.matches("footer, [role='contentinfo']");
+    const visibleWidth = Math.min(rect.right, vw) - Math.max(rect.left, 0);
+    if (rect.height <= 0 || rect.top < vh / 2 || rect.top >= vh || visibleWidth <= 0) continue;
+    if (rect.bottom < vh - Math.max(32, vh * 0.1) || (!footer && visibleWidth < vw * 0.45)) continue;
+    saveStyle(el);
+    el.style.setProperty("transition-property", "none", "important");
+    el.style.setProperty("opacity", "0", "important");
+    names.push(label(el));
+  }
+  if (bottomOnly) return { count: names.length, names: names.slice(0, 16) };
   const content = textColumn();
 
   function overlapRatio(rect) {
@@ -423,6 +464,7 @@ export async function hideOverlays() {
 
   async function nudge() {
     const root = document.scrollingElement || document.documentElement;
+    const captureId = document.documentElement.dataset.wpCapture;
     const y0 = root.scrollTop || 0;
     const maxScroll = Math.max(0, root.scrollHeight - vh);
     let delta = 120;
@@ -434,6 +476,7 @@ export async function hideOverlays() {
     });
     root.scrollTop = y0 + delta;
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    if (document.documentElement.dataset.wpCapture !== captureId) throw new Error("Capture interrupted");
     const stuck = [];
     for (const item of before) {
       const rect = item.el.getBoundingClientRect();
@@ -446,7 +489,9 @@ export async function hideOverlays() {
 
   const firstPass = document.documentElement.dataset.wpOverlays !== "1";
   if (firstPass) {
+    const captureId = document.documentElement.dataset.wpCapture;
     const stuck = new Set(await nudge());
+    if (document.documentElement.dataset.wpCapture !== captureId) throw new Error("Capture interrupted");
     for (const el of seen) consider(el, stuck.has(el));
     document.documentElement.dataset.wpOverlays = "1";
   } else {
@@ -455,16 +500,7 @@ export async function hideOverlays() {
 
   // Fixed and stuck widgets (back-to-top, chat) paint into every screen.
   // Hide them after the first slice so each appears once.
-  const pinned = [];
-  const walk = (root) => {
-    if (!root?.querySelectorAll) return;
-    for (const el of root.querySelectorAll("*")) {
-      pinned.push(el);
-      if (el.shadowRoot) walk(el.shadowRoot);
-    }
-  };
-  walk(document);
-  for (const el of pinned) {
+  for (const el of pageElements(document)) {
     if (!el || el.id === "wp-progress" || el.closest?.("#wp-progress")) continue;
     const cs = getComputedStyle(el);
     if (cs.position !== "fixed" && cs.position !== "sticky") continue;
@@ -512,17 +548,17 @@ export function framesNeedWait() {
   return waiting;
 }
 export function restorePage() {
-  function restoreTree(root) {
-    if (!root?.querySelectorAll) return;
-    for (const el of root.querySelectorAll("[data-wp-style]")) {
-      const prev = el.getAttribute("data-wp-style") || "";
-      if (prev) el.setAttribute("style", prev);
-      else el.removeAttribute("style");
-      el.removeAttribute("data-wp-style");
+  function restoreStyle(el, attribute) {
+    const saved = el.getAttribute(attribute);
+    if (saved === null) return;
+    const previous = JSON.parse(saved);
+    if (previous === null) {
+      // Flush Chromium's lazy CSSOM style attribute before removing it.
+      if (el.hasAttribute("style")) el.removeAttribute("style");
+    } else {
+      el.setAttribute("style", previous);
     }
-    for (const el of root.querySelectorAll("*")) {
-      if (el.shadowRoot) restoreTree(el.shadowRoot);
-    }
+    el.removeAttribute(attribute);
   }
   function forEachDeep(root, selector, visit) {
     if (!root?.querySelectorAll) return;
@@ -531,7 +567,11 @@ export function restorePage() {
       if (el.shadowRoot) forEachDeep(el.shadowRoot, selector, visit);
     }
   }
-  restoreTree(document);
+  forEachDeep(document, "[data-wp-style], [data-wp-sticky]", (el) => {
+    // Undo style edits in reverse order, including elements touched by both passes.
+    restoreStyle(el, "data-wp-style");
+    restoreStyle(el, "data-wp-sticky");
+  });
   document.getElementById("wp-hide-style")?.remove();
   document.getElementById("wp-progress")?.remove();
   document.getElementById("wp-progress-style")?.remove();
@@ -552,41 +592,19 @@ export function restorePage() {
     else img.setAttribute("loading", record.loading);
     img.removeAttribute("data-wp-img");
   });
-  forEachDeep(document, "[data-wp-sticky]", (el) => {
-    const previous = el.getAttribute("data-wp-sticky");
-    if (previous) el.setAttribute("style", previous);
-    else el.removeAttribute("style");
-    el.removeAttribute("data-wp-sticky");
-  });
   forEachDeep(document, "[data-wp-saved-scroll]", (el) => {
-    el.scrollTop = Number(el.getAttribute("data-wp-saved-scroll") || 0);
+    el.scrollTo({ top: Number(el.getAttribute("data-wp-saved-scroll")), behavior: "instant" });
     el.removeAttribute("data-wp-saved-scroll");
   });
   findMarkedScroller()?.removeAttribute("data-wp-scroller");
-  const behavior = document.documentElement.dataset.wpScrollBehavior;
-  if (behavior !== undefined) {
-    if (behavior) document.documentElement.style.scrollBehavior = behavior;
-    else document.documentElement.style.removeProperty("scroll-behavior");
-    delete document.documentElement.dataset.wpScrollBehavior;
+  const html = document.documentElement;
+  restoreStyle(html, "data-wp-html-style");
+  if (html.dataset.wpScroll !== undefined) {
+    const [left, top] = JSON.parse(html.dataset.wpScroll);
+    window.scrollTo({ left, top, behavior: "instant" });
+    delete html.dataset.wpScroll;
   }
-  const bodyBehavior = document.documentElement.dataset.wpBodyScroll;
-  if (bodyBehavior !== undefined && document.body) {
-    if (bodyBehavior) document.body.style.scrollBehavior = bodyBehavior;
-    else document.body.style.removeProperty("scroll-behavior");
-    delete document.documentElement.dataset.wpBodyScroll;
-  }
-  const htmlStyle = document.documentElement.dataset.wpHtmlStyle;
-  if (htmlStyle !== undefined) {
-    if (htmlStyle) document.documentElement.setAttribute("style", htmlStyle);
-    else document.documentElement.removeAttribute("style");
-    delete document.documentElement.dataset.wpHtmlStyle;
-  }
-  delete document.documentElement.dataset.wpDoc;
-  const y = Number(document.documentElement.dataset.wpScroll || 0);
-  delete document.documentElement.dataset.wpScroll;
-  const top = Number.isFinite(y) ? y : 0;
-  const root = document.scrollingElement || document.documentElement;
-  root.scrollTop = top;
-  window.scrollTo(0, top);
+  delete html.dataset.wpDoc;
+  delete html.dataset.wpCapture;
   return true;
 }
