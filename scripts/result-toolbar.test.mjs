@@ -147,6 +147,8 @@ test("result toolbar separates exports and keeps copy, privacy and deletion loca
     assert.equal(await page.$eval("#meta", (node) => node.textContent), `Redemption history · ${dimensions}`);
     assert.deepEqual(await page.$$eval(".group-heading small", (labels) => labels.map((node) => node.textContent)),
       ["Save as PDF", "Save or copy image"]);
+    assert.deepEqual(await page.$$eval(".toolbar button.primary", (buttons) => buttons.map((button) => button.id)),
+      ["copy"]);
     assert.equal(await page.$("[data-ai]"), null);
     for (const width of [...desktopWidths, ...narrowWidths]) {
       const filename = desktopWidths.includes(width) || width === 390 ? `toolbar-after-${width}.png` : undefined;
@@ -185,7 +187,7 @@ test("result toolbar separates exports and keeps copy, privacy and deletion loca
     await browser.defaultBrowserContext().setDownloadBehavior({ policy: "allow", downloadPath: downloads });
     const tabCount = (await browser.pages()).length;
     await page.click("#copy");
-    await waitForStatus(page, "Image copied\\. Paste with Ctrl\\+V\\.");
+    await waitForStatus(page, "^Image copied\\. Paste into your AI chat with Ctrl\\+V\\.$");
     const copied = await page.evaluate(async (png) => {
       const [item] = await navigator.clipboard.read();
       const blob = await item.getType("image/png");
@@ -206,6 +208,12 @@ test("result toolbar separates exports and keeps copy, privacy and deletion loca
     assert.deepEqual(fs.readdirSync(downloads), []);
     assert.equal((await browser.pages()).length, tabCount);
     await snapshot(page, 1440, "toolbar-copy-confirmation.png");
+
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "userAgentData", { value: { platform: "macOS" }, configurable: true });
+    });
+    await page.click("#copy");
+    await waitForStatus(page, "^Image copied\\. Paste into your AI chat with Cmd\\+V\\.$");
 
     await page.evaluate(() => {
       Clipboard.prototype.write = async () => { throw new DOMException("denied", "NotAllowedError"); };
@@ -268,7 +276,7 @@ test("result toolbar separates exports and keeps copy, privacy and deletion loca
     await uk.page.bringToFront();
     await uk.browser.defaultBrowserContext().overridePermissions(uk.origin, ["clipboard-read", "clipboard-write"]);
     await uk.page.click("#copy");
-    await waitForStatus(uk.page, "Зображення скопійовано.*Ctrl\\+V");
+    await waitForStatus(uk.page, "^Зображення скопійовано\\. Вставте його в чат із ШІ за допомогою Ctrl\\+V\\.$");
     await uk.page.click("summary");
     assert.match(await uk.page.$eval(".privacy-panel p", (node) => node.textContent), /до п’яти/);
     await snapshot(uk.page, 390, "toolbar-privacy-390-uk.png");

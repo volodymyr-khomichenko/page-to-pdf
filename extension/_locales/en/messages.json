@@ -122,7 +122,7 @@
     "message": "Screenshot management"
   },
   "copied": {
-    "message": "Image copied. Paste with $SHORTCUT$.",
+    "message": "Image copied. Paste into your AI chat with $SHORTCUT$.",
     "placeholders": {
       "shortcut": {
         "content": "$1",

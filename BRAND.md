@@ -4,6 +4,8 @@ Permanent visual identity for **Page to PDF — Full Page Screenshot**. Follow t
 
 Design concept: **Full Page**. Corporate, minimal, professional. Same system as Breaklock and the type on [khomichenko.com](https://khomichenko.com/): white canvas, one blue accent, Roboto, 3px corners, no decoration that is not the product.
 
+Positioning: **From webpage to AI in seconds.** Present the tool as a fast, local way to capture a readable page and hand it off to the AI assistant the user chooses. See [PRODUCT.md](PRODUCT.md) for the approved scope. Public naming, identity, repository, and URLs stay in place pending Product Owner approval.
+
 ## Do not change the approved graphics
 
 The files below were approved as-is. Do not redraw, regenerate, recolor, or restyle them without explicit approval. If a new size is required, ask first.
@@ -35,7 +37,7 @@ Match khomichenko.com: **Roboto** at 400, 500, and 700, then Arial, then sans-se
 ## Shape and UI
 
 - Buttons: 3px corner radius, min-height 44px, uppercase, bold. Primary is a solid accent. Secondary is a white fill with an accent border.
-- The result toolbar uses 30px buttons and 16px action icons so the preview can use more of the window. Privacy and Delete use quiet text controls.
+- The result toolbar uses 30px buttons and 16px action icons so the preview can use more of the window. Copy in the PNG group is the only filled accent action. Other exports use outlined buttons, and Privacy and Delete use quiet text controls.
 - Panels and the result image use a 1px `#DCE1EA` border. No large shadows, no pills (`border-radius: 999px`).
 - Spacing stays on the existing landing rhythm: page padding, sections separated by a top border.
 - During capture, a white full-screen notice stays still in the browser top layer (a modal dialog), so page scroll and the moving cursor cannot carry it away. English only, centered: “Screenshot in progress”, then “Do not move the mouse. Do not scroll, click, or switch tabs.”, then the part number and a progress bar. Accent card, white type, 3px radius. It is hidden only for the instant of each shot. Do not change how slices are taken.
