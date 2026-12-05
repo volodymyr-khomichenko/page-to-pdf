@@ -1,7 +1,8 @@
 import { buildPdf, a4Layout, fitA4Slice, fitOnePageImage } from "./pdf.js";
 import { sanitizeStoredError } from "./capture-rules.js";
 import { deleteShot, getShot } from "./idb.js";
-import { createCropSelection, cropImage } from "./crop.js";
+import { createRectangleSelection, cropImage, cropSize } from "./crop.js";
+import { redactImage } from "./redact.js";
 
 const status = document.querySelector("#status");
 const meta = document.querySelector("#meta");
@@ -13,21 +14,31 @@ const pdfButton = document.querySelector("#pdf");
 const a4Button = document.querySelector("#a4");
 const deleteButton = document.querySelector("#delete");
 const exports = [pngButton, copyButton, pdfButton, a4Button];
-const cropButton = document.querySelector("#crop");
 const cropReset = document.querySelector("#crop-reset");
-const cropApply = document.querySelector("#crop-apply");
-const cropCancel = document.querySelector("#crop-cancel");
-const cropBar = document.querySelector("#crop-bar");
+const restoreButton = document.querySelector("#restore-original");
+const restoreDialog = document.querySelector("#restore-dialog");
 const cropSurface = document.querySelector("#crop-surface");
 const cropDimensions = document.querySelector("#crop-dimensions");
-const cropStatus = document.querySelector("#crop-status");
+const redactionBoxes = document.querySelector("#redaction-boxes");
+const redactCount = document.querySelector("#redact-count");
+const redactUndo = document.querySelector("#redact-undo");
+const editors = Object.fromEntries(["crop", "redact"].map((name) => [name, {
+  button: document.getElementById(name),
+  bar: document.getElementById(`${name}-bar`),
+  apply: document.getElementById(`${name}-apply`),
+  cancel: document.getElementById(`${name}-cancel`),
+  status: document.getElementById(`${name}-status`),
+}]));
 
 const id = new URLSearchParams(location.search).get("id");
+const restoreKey = `redacted:${id}`;
+const rectangles = [];
 let shot = null;
 let view = null;
 let busy = false;
-let cropping = false;
+let editMode = "";
 let copying = false;
+let restoreOnLoad = false;
 
 function t(key, substitutions) {
   return chrome.i18n.getMessage(key, substitutions) || key;
@@ -38,25 +49,53 @@ document.title = t("resultTitle");
 for (const node of document.querySelectorAll("[data-i18n]")) {
   node.textContent = t(node.dataset.i18n);
 }
+for (const node of document.querySelectorAll("[data-aria-label], [data-crop-label]")) {
+  node.setAttribute("aria-label", t(node.dataset.ariaLabel || node.dataset.cropLabel));
+}
 image.alt = t("shotAlt");
-for (const handle of cropSurface.querySelectorAll("[data-crop-label]")) {
-  handle.setAttribute("aria-label", t(handle.dataset.cropLabel));
+
+function hasSelection() {
+  const { width, height } = cropSize(selection.rect);
+  return Boolean(width && height);
 }
 
-const selection = createCropSelection(cropSurface, cropBar, ({ width, height }) => {
-  cropDimensions.textContent = width && height ? t("cropDimensions", [String(width), String(height)]) : t("cropEmpty");
-  updateControls();
+const selection = createRectangleSelection(cropSurface, {
+  onChange({ width, height }) {
+    if (editMode === "crop") {
+      cropDimensions.textContent = width && height ? t("cropDimensions", [String(width), String(height)]) : t("cropEmpty");
+    } else if (editMode === "redact") {
+      const count = rectangles.length + Number(Boolean(width && height));
+      const message = t("redactCount", String(count));
+      if (redactCount.textContent !== message) redactCount.textContent = message;
+    }
+    updateControls();
+  },
+  onCommit(rect) {
+    rectangles.push(rect);
+    const box = document.createElement("div");
+    box.className = "redaction-box";
+    box.style.inset = `${rect.top / view.height * 100}% ${(1 - rect.right / view.width) * 100}% ${(1 - rect.bottom / view.height) * 100}% ${rect.left / view.width * 100}%`;
+    redactionBoxes.append(box);
+  },
 });
 
 function updateControls() {
-  const locked = !view || busy || cropping;
+  const interacting = busy || Boolean(editMode) || restoreDialog.open;
+  const locked = !view || interacting;
   for (const button of exports) button.disabled = locked || (copying && button !== copyButton);
-  cropButton.disabled = cropReset.disabled = deleteButton.disabled = locked || copying;
-  cropReset.hidden = !view?.cropped || cropping;
-  cropCancel.disabled = busy;
+  for (const editor of Object.values(editors)) {
+    editor.button.disabled = locked || copying;
+    editor.cancel.disabled = busy;
+  }
+  cropReset.disabled = locked || copying || Boolean(view?.redacted);
+  cropReset.hidden = !view?.cropped || view.redacted || Boolean(editMode);
+  restoreButton.hidden = !(restoreOnLoad || view?.redacted) || Boolean(editMode);
+  restoreButton.disabled = interacting || copying || !shot;
+  deleteButton.disabled = !shot || interacting || copying;
   cropSurface.inert = busy;
-  const rect = selection.rect;
-  cropApply.disabled = busy || !rect || rect.left === rect.right || rect.top === rect.bottom;
+  editors.crop.apply.disabled = busy || !hasSelection();
+  editors.redact.apply.disabled = busy || !(rectangles.length || hasSelection());
+  redactUndo.disabled = editors.redact.apply.disabled;
 }
 
 function updateMeta() {
@@ -67,7 +106,7 @@ function updateMeta() {
   meta.textContent = `${shot.title} · ${notes.join(" · ")}`;
 }
 
-async function showPreview(blob, cropped = false) {
+async function showPreview(blob, { cropped = false, redacted = false, restore = false } = {}) {
   const url = URL.createObjectURL(blob);
   const next = new Image();
   next.id = image.id;
@@ -76,80 +115,109 @@ async function showPreview(blob, cropped = false) {
   next.src = url;
   try {
     await next.decode();
+    // Record the reload guard before making a redacted image available to exports.
+    if (redacted) sessionStorage.setItem(restoreKey, "1");
+    if (restore) sessionStorage.removeItem(restoreKey);
   } catch (error) {
+    next.removeAttribute("src");
     URL.revokeObjectURL(url);
     throw error;
   }
   const previous = view;
-  view = { blob, url, cropped, width: next.naturalWidth, height: next.naturalHeight };
+  view = { blob, url, cropped, redacted, width: next.naturalWidth, height: next.naturalHeight };
   image.replaceWith(next);
   image.removeAttribute("src");
   image = next;
   if (previous) URL.revokeObjectURL(previous.url);
-  storageNote.textContent = t(cropped ? "cropSession" : "localStorageNote");
+  storageNote.textContent = t(redacted ? "redactSession" : cropped ? "cropSession" : "localStorageNote");
+  storageNote.hidden = false;
   updateMeta();
 }
 
-cropButton.addEventListener("click", () => {
-  if (cropButton.disabled) return;
-  cropping = true;
-  status.textContent = "";
-  cropBar.hidden = false;
-  cropStatus.textContent = "";
-  document.body.classList.add("cropping");
-  cropButton.setAttribute("aria-expanded", "true");
-  selection.start(image);
-  cropApply.focus({ preventScroll: true });
-});
-
-function finishCrop() {
+function finishEditing() {
+  const editor = editors[editMode];
   selection.stop();
-  cropping = false;
-  cropBar.hidden = true;
-  document.body.classList.remove("cropping");
-  cropButton.setAttribute("aria-expanded", "false");
+  rectangles.length = 0;
+  redactionBoxes.replaceChildren();
+  editMode = "";
+  editor.bar.hidden = true;
+  document.body.classList.remove("editing");
+  editor.button.setAttribute("aria-expanded", "false");
   updateControls();
-  cropButton.focus({ preventScroll: true });
+  editor.button.focus({ preventScroll: true });
 }
 
-function cancelCrop() {
-  if (cropping && !busy) finishCrop();
+for (const [mode, editor] of Object.entries(editors)) {
+  editor.button.addEventListener("click", () => {
+    if (editor.button.disabled) return;
+    editMode = mode;
+    status.textContent = "";
+    editor.bar.hidden = false;
+    editor.status.textContent = "";
+    document.body.classList.add("editing");
+    editor.button.setAttribute("aria-expanded", "true");
+    selection.start(image, { bar: editor.bar, multiple: mode === "redact" });
+    (mode === "redact" ? cropSurface : editor.apply).focus({ preventScroll: true });
+  });
+  editor.cancel.addEventListener("click", () => {
+    if (editMode === mode && !busy) finishEditing();
+  });
 }
-
-cropCancel.addEventListener("click", cancelCrop);
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || !cropping || busy || event.defaultPrevented) return;
+  if (event.key !== "Escape" || !editMode || busy || event.defaultPrevented) return;
   event.preventDefault();
-  cancelCrop();
+  finishEditing();
 });
 
-cropApply.addEventListener("click", async () => {
-  if (cropApply.disabled || !cropping) return;
-  const rect = selection.rect;
-  if (rect.left === 0 && rect.top === 0 && rect.right === view.width && rect.bottom === view.height) {
-    finishCrop();
-    return;
-  }
-
+async function applyEdit(editor, render, flags, success, failure) {
   busy = true;
-  cropStatus.textContent = t("preparing");
+  editor.status.textContent = t("preparing");
   updateControls();
   try {
-    await showPreview(await cropImage(image, rect), true);
+    await showPreview(await render(), flags);
     busy = false;
-    finishCrop();
+    finishEditing();
     window.scrollTo(0, 0);
-    status.textContent = t("cropApplied");
+    status.textContent = t(success);
   } catch {
     busy = false;
-    cropStatus.textContent = t("cropFailed");
+    editor.status.textContent = t(failure);
     updateControls();
-    cropApply.focus({ preventScroll: true });
+    editor.apply.focus({ preventScroll: true });
   }
+}
+
+editors.crop.apply.addEventListener("click", () => {
+  if (editors.crop.apply.disabled || editMode !== "crop") return;
+  const rect = selection.rect;
+  if (rect.left === 0 && rect.top === 0 && rect.right === view.width && rect.bottom === view.height) {
+    finishEditing();
+    return;
+  }
+  applyEdit(editors.crop, () => cropImage(image, rect), { cropped: true, redacted: view.redacted }, "cropApplied", "cropFailed");
+});
+
+editors.redact.apply.addEventListener("click", () => {
+  if (editors.redact.apply.disabled || editMode !== "redact") return;
+  const pending = hasSelection() ? [...rectangles, selection.rect] : [...rectangles];
+  applyEdit(editors.redact, () => redactImage(image, pending), { cropped: view.cropped, redacted: true }, "redactApplied", "redactFailed");
+});
+
+redactUndo.addEventListener("click", () => {
+  if (redactUndo.disabled || editMode !== "redact") return;
+  if (hasSelection()) {
+    selection.clear();
+    cropSurface.focus({ preventScroll: true });
+    return;
+  }
+  rectangles.pop();
+  redactionBoxes.lastElementChild?.remove();
+  selection.clear();
+  if (redactUndo.disabled) cropSurface.focus({ preventScroll: true });
 });
 
 cropReset.addEventListener("click", async () => {
-  if (cropReset.disabled) return;
+  if (cropReset.disabled || view?.redacted) return;
   await withBusy(cropReset, async () => {
     try {
       await showPreview(shot.blob);
@@ -159,7 +227,36 @@ cropReset.addEventListener("click", async () => {
       status.textContent = t("cropRestoreFailed");
     }
   });
-  if (cropReset.hidden) cropButton.focus({ preventScroll: true });
+  if (cropReset.hidden) editors.crop.button.focus({ preventScroll: true });
+});
+
+restoreButton.addEventListener("click", () => {
+  if (restoreButton.disabled) return;
+  restoreDialog.returnValue = "cancel";
+  restoreDialog.showModal();
+  updateControls();
+});
+
+restoreDialog.addEventListener("close", async () => {
+  if (restoreDialog.returnValue !== "restore" || busy || !shot || !(restoreOnLoad || view?.redacted)) {
+    updateControls();
+    restoreButton.focus({ preventScroll: true });
+    return;
+  }
+  busy = true;
+  updateControls();
+  try {
+    await showPreview(shot.blob, { restore: true });
+    restoreOnLoad = false;
+    window.scrollTo(0, 0);
+    status.textContent = t("originalVisible");
+  } catch {
+    status.textContent = t("restoreFailed");
+  } finally {
+    busy = false;
+    updateControls();
+    (restoreButton.hidden ? editors.redact.button : restoreButton).focus({ preventScroll: true });
+  }
 });
 
 const privacy = document.querySelector(".privacy");
@@ -177,6 +274,10 @@ function downloadBlob(blob, name) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 15000);
+}
+
+function exportName(extension) {
+  return `${shot.title}${view.redacted ? "-redacted" : ""}${extension}`;
 }
 
 function fail(message) {
@@ -291,19 +392,19 @@ copyButton.addEventListener("click", async () => {
 
 pngButton.addEventListener("click", () => {
   withBusy(pngButton, async () => {
-    downloadBlob(view.blob, `${shot.title}.png`);
+    downloadBlob(view.blob, exportName(".png"));
   });
 });
 
 pdfButton.addEventListener("click", () => {
   withBusy(pdfButton, async () => {
-    downloadBlob(await onePagePdf(), `${shot.title}.pdf`);
+    downloadBlob(await onePagePdf(), exportName(".pdf"));
   });
 });
 
 a4Button.addEventListener("click", () => {
   withBusy(a4Button, async () => {
-    downloadBlob(await a4Pdf(), `${shot.title}-a4.pdf`);
+    downloadBlob(await a4Pdf(), exportName("-a4.pdf"));
   });
 });
 
@@ -313,7 +414,8 @@ deleteButton.addEventListener("click", async () => {
   updateControls();
   try {
     await deleteShot(id);
-    URL.revokeObjectURL(view.url);
+    if (view) URL.revokeObjectURL(view.url);
+    restoreOnLoad = false;
     view = null;
     shot = null;
     image.removeAttribute("src");
@@ -321,6 +423,7 @@ deleteButton.addEventListener("click", async () => {
     meta.textContent = "";
     storageNote.hidden = true;
     status.textContent = t("shotDeleted");
+    sessionStorage.removeItem(restoreKey);
   } catch (error) {
     status.textContent = error?.message || t("saveFailed");
   } finally {
@@ -350,14 +453,14 @@ if (!id) {
         return;
       }
       shot = stored;
-      await showPreview(stored.blob);
+      restoreOnLoad = sessionStorage.getItem(restoreKey) === "1";
+      if (!restoreOnLoad) await showPreview(stored.blob);
       const path = document.querySelector("#capture-path");
       if (path && stored.capture) {
         path.dataset.capturePath = stored.capture.path || "";
         path.textContent = stored.capture.line || "";
       }
-      status.textContent = "";
-      storageNote.hidden = false;
+      status.textContent = restoreOnLoad ? t("redactReload") : "";
       updateControls();
     })
     .catch((error) => {

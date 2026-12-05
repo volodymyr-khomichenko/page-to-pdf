@@ -60,18 +60,7 @@ async function openResult(executablePath, ext, lang, source, { dpr = 1, cards = 
     });
     await page.goto(`${origin}/result.html`);
     page.on("dialog", (dialog) => dialog.dismiss());
-    const shotId = await page.evaluate(async (png) => {
-      const { putShot } = await import(chrome.runtime.getURL("idb.js"));
-      const blob = new Blob([Uint8Array.fromBase64(png)], { type: "image/png" });
-      const bitmap = await createImageBitmap(blob);
-      const key = crypto.randomUUID();
-      await putShot(key, {
-        blob, width: bitmap.width, height: bitmap.height, title: "Redemption history",
-        created: Date.now(),
-      });
-      bitmap.close();
-      return key;
-    }, source.toString("base64"));
+    const shotId = await storeFixture(page, source);
     const url = `${origin}/result.html?id=${shotId}`;
     await page.goto(url);
     await page.waitForSelector("#copy:not([disabled])");
@@ -80,6 +69,21 @@ async function openResult(executablePath, ext, lang, source, { dpr = 1, cards = 
     await browser.close();
     throw error;
   }
+}
+
+async function storeFixture(page, source) {
+  return page.evaluate(async (png) => {
+    const { putShot } = await import(chrome.runtime.getURL("idb.js"));
+    const blob = new Blob([Uint8Array.fromBase64(png)], { type: "image/png" });
+    const bitmap = await createImageBitmap(blob);
+    const key = crypto.randomUUID();
+    await putShot(key, {
+      blob, width: bitmap.width, height: bitmap.height, title: "Redemption history",
+      created: Date.now(),
+    });
+    bitmap.close();
+    return key;
+  }, source.toString("base64"));
 }
 
 async function snapshot(page, width, filename) {
@@ -93,7 +97,7 @@ async function snapshot(page, width, filename) {
 async function assertLayout(page, width) {
   const layout = await page.evaluate(() => {
     const toolbar = document.querySelector(".toolbar");
-    const controls = ["pdf", "a4", "png", "copy", "delete", "crop"]
+    const controls = ["pdf", "a4", "png", "copy", "delete", "crop", "redact"]
       .map((id) => document.getElementById(id))
       .concat(document.querySelector("summary"));
     const rects = controls.map((element) => element.getBoundingClientRect());
@@ -159,7 +163,7 @@ test("result toolbar separates exports and keeps copy, privacy and deletion loca
 
     await snapshot(page, 390);
     await page.keyboard.press("Tab");
-    for (const id of ["pdf", "a4", "png", "copy", "crop", ""]) {
+    for (const id of ["pdf", "a4", "png", "copy", "crop", "redact", ""]) {
       assert.deepEqual(await page.evaluate(() => [document.activeElement.id, document.activeElement.matches(":focus-visible")]),
         [id, true]);
       if (id) await page.keyboard.press("Tab");
@@ -288,6 +292,18 @@ test("result toolbar separates exports and keeps copy, privacy and deletion loca
     assert.equal(await uk.page.$eval("#crop-cancel", (node) => node.textContent), "Скасувати");
     assert.match(await uk.page.$eval("#crop-dimensions", (node) => node.textContent), /пкс$/);
     await uk.page.click("#crop-cancel");
+    assert.equal(await uk.page.$eval("#redact", (node) => node.textContent.trim()), "Приховати");
+    await uk.page.click("#redact");
+    assert.equal(await uk.page.$eval("#redact-undo", (node) => node.textContent), "Скасувати останнє");
+    assert.equal(await uk.page.$eval("#redact-apply", (node) => node.textContent), "Застосувати");
+    await uk.page.keyboard.press("Escape");
+    await enterRedact(uk.page);
+    await uk.page.keyboard.press("Enter");
+    await uk.page.keyboard.press("Enter");
+    await uk.page.click("#redact-apply");
+    await waitForStatus(uk.page, "Вибрані області приховано");
+    assert.equal(await uk.page.$eval("#restore-original", (node) => node.textContent), "Відновити оригінал");
+    assert.equal(await uk.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     assert.deepEqual(uk.errors, []);
     assert.deepEqual(uk.externalRequests, []);
   } finally {
@@ -587,6 +603,319 @@ test("long crop keeps the controls reachable and PNG canvas allocations bounded"
       await imagePixels(page, { image: source.toString("base64"), rectangle: [141, seam + 1, 12, 8] }));
     assert.deepEqual(errors, []);
     console.log(`CROP long ${preview.nativeWidth} × ${preview.nativeHeight}; ${bands.length} bands, largest ${Math.max(...bands.map(([w, h]) => w * h))} pixels.`);
+  } finally {
+    await browser.close();
+  }
+});
+
+const redactEvidence = process.env.PAGE_TO_PDF_REDACT_EVIDENCE;
+
+async function redactScreenshot(page, name) {
+  if (!redactEvidence) return;
+  fs.mkdirSync(redactEvidence, { recursive: true });
+  await page.screenshot({ path: path.join(redactEvidence, `redact-${name}.png`) });
+}
+
+async function enterRedact(page) {
+  await page.focus("#redact");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("#redact-bar:not([hidden])");
+}
+
+async function getBoxes(page) {
+  return page.$$eval(".redaction-box", (boxes) => {
+    const { naturalWidth: width, naturalHeight: height } = document.querySelector("#shot");
+    return boxes.map(({ style }) => [
+      Math.round(parseFloat(style.left) * width / 100),
+      Math.round(parseFloat(style.top) * height / 100),
+      Math.round((100 - parseFloat(style.right)) * width / 100),
+      Math.round((100 - parseFloat(style.bottom)) * height / 100),
+    ]);
+  });
+}
+
+async function previewPng(page) {
+  return Buffer.from(await page.$eval("#shot", async ({ src }) =>
+    new Uint8Array(await (await fetch(src)).arrayBuffer()).toBase64()), "base64");
+}
+
+// Independently replace the RGBA bytes in the fixture to model the expected
+// output, or generate a second original whose sensitive pixels differ.
+async function overwriteFixture(page, source, boxes, color) {
+  return Buffer.from(await page.evaluate(async ({ source, boxes, color }) => {
+    const original = await createImageBitmap(new Blob([Uint8Array.fromBase64(source)], { type: "image/png" }));
+    const canvas = new OffscreenCanvas(original.width, original.height);
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(original, 0, 0);
+    original.close();
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    for (const [left, top, right, bottom] of boxes) {
+      for (let y = top; y < bottom; y += 1) {
+        for (let x = left; x < right; x += 1) pixels.data.set(color, (y * canvas.width + x) * 4);
+      }
+    }
+    ctx.putImageData(pixels, 0, 0);
+    return new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer()).toBase64();
+  }, { source: source.toString("base64"), boxes, color }), "base64");
+}
+
+async function collectRedactedExports(page, directory) {
+  await page.waitForSelector("#copy:not(:disabled)");
+  await page.click("#copy");
+  await waitForStatus(page, "Image copied");
+  const clipboard = await imagePixels(page, { clipboard: true });
+  const png = await readDownload(page, directory, "#png", "Redemption history-redacted.png");
+  const pdf = await readDownload(page, directory, "#pdf", "Redemption history-redacted.pdf");
+  const a4 = await readDownload(page, directory, "#a4", "Redemption history-redacted-a4.pdf");
+  return { clipboard, png, pdf, a4 };
+}
+
+function inspectPdfImages(pdf, sizes) {
+  const text = pdf.toString("latin1");
+  assert.match(text, /^%PDF-1\.4/);
+  assert.doesNotMatch(text, /\/(Annots|EmbeddedFiles?|Filespec|OCG|OCProperties|Metadata|SMask)\b/);
+  const images = [...text.matchAll(/\/Subtype \/Image \/Width (\d+) \/Height (\d+).*?\/Length (\d+) >>\nstream\n/g)];
+  assert.equal([...text.matchAll(/\d+ 0 obj\n/g)].length, 2 + sizes.length * 3,
+    "PDF contains objects other than its catalog, pages, draw streams and raster images");
+  assert.deepEqual(images.map((match) => [Number(match[1]), Number(match[2])]), sizes);
+  return images.map((match) => {
+    const start = match.index + match[0].length;
+    return pdf.subarray(start, start + Number(match[3]));
+  });
+}
+
+test("redaction exports are independent of the original pixels beneath the rectangles", { timeout: 90000 }, async (t) => {
+  const executablePath = findChrome();
+  if (!executablePath) {
+    if (process.env.REQUIRE_BROWSER === "1") assert.fail("Chrome is required for the redaction regression");
+    return t.skip("No Chrome or Chromium found");
+  }
+  const downloads = fs.mkdtempSync(path.join(os.tmpdir(), "ptp-redact-"));
+  const { browser, page, origin, source, errors, externalRequests } =
+    await openResult(executablePath, extension, "en-US", undefined, { dpr: 2 });
+  try {
+    await page.setViewport({ width: 1440, height: 1100, deviceScaleFactor: 2 });
+    await page.bringToFront();
+    const context = browser.defaultBrowserContext();
+    await context.overridePermissions(origin, ["clipboard-read", "clipboard-write"]);
+    await context.setDownloadBehavior({ policy: "allow", downloadPath: downloads });
+    await page.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      await chrome.tabs.setZoom(tab.id, 1.25);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+
+    await enterCrop(page);
+    await dragImage(page, 650, 300, 1300, 1550);
+    await page.click("#crop-apply");
+    await waitForStatus(page, "Crop applied");
+    const basePng = await previewPng(page);
+    const base = await visibleImage(page);
+    assert.ok(base.nativeHeight > 1.5 * base.nativeWidth);
+
+    await enterRedact(page);
+    await assertExportsLocked(page, true);
+    assert.equal(await page.$eval("#redact-apply", (button) => button.disabled), true);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Enter");
+    assert.equal((await getBoxes(page)).length, 1, "keyboard selection was not added");
+    await page.keyboard.press("Escape");
+    assert.equal((await visibleImage(page)).src, base.src);
+
+    // Bounds are in source pixels. The first rectangle touches the top and left
+    // edges, the second overlaps it, and the third is one pixel.
+    const draws = [[160, 155, -8, -8], [90, 90, 325, 235], [160, 260, 161, 261]];
+    async function drawRegions() {
+      await enterRedact(page);
+      for (const draw of draws) await dragImage(page, ...draw);
+      return getBoxes(page);
+    }
+    await enterRedact(page);
+    await dragImage(page, ...draws[0]);
+    await redactScreenshot(page, "selection");
+    for (const draw of draws.slice(1)) await dragImage(page, ...draw);
+    const boxes = await getBoxes(page);
+    assert.equal(boxes.length, 3);
+    assert.deepEqual(boxes[0].slice(0, 2), [0, 0]);
+    assert.ok(boxes[1][0] < boxes[0][2] && boxes[1][1] < boxes[0][3]);
+    assert.deepEqual([boxes[2][2] - boxes[2][0], boxes[2][3] - boxes[2][1]], [1, 1]);
+    await redactScreenshot(page, "multiple");
+    await dragImage(page, 200, 310, 280, 360);
+    await page.click("#redact-undo");
+    assert.deepEqual(await getBoxes(page), boxes);
+
+    await page.evaluate(() => {
+      const original = window.OffscreenCanvas;
+      window.OffscreenCanvas = new Proxy(original, {
+        construct() {
+          window.OffscreenCanvas = original;
+          throw new Error("Simulated redaction allocation failure");
+        },
+      });
+    });
+    await page.click("#redact-apply");
+    await page.waitForFunction(() => document.querySelector("#redact-status").textContent.includes("Could not apply"));
+    await assertExportsLocked(page, true);
+    assert.equal((await visibleImage(page)).src, base.src);
+    assert.deepEqual(await getBoxes(page), boxes);
+    await page.$$eval("#png, #copy, #pdf, #a4", (buttons) => buttons.forEach((button) => button.click()));
+    assert.deepEqual(fs.readdirSync(downloads), []);
+
+    const expected = await overwriteFixture(page, basePng, boxes, [0, 0, 0, 255]);
+    const expectedPixels = await imagePixels(page, { image: expected.toString("base64") });
+    await page.click("#redact-apply");
+    await waitForStatus(page, "Redactions applied");
+    await assertExportsLocked(page, false);
+    assert.deepEqual(await imagePixels(page, {}), expectedPixels);
+    assert.equal(await page.$("#crop-reset:not([hidden])"), null);
+    assert.match(await page.$eval("#storage-note", (node) => node.textContent), /Original stored locally/);
+    await redactScreenshot(page, "applied");
+
+    const first = await collectRedactedExports(page, downloads);
+    assert.deepEqual(first.clipboard, expectedPixels);
+    assert.deepEqual(await imagePixels(page, { image: first.png.toString("base64") }), expectedPixels);
+    const { width, height } = expectedPixels;
+    const sliceHeight = Math.floor(width * 841.89 / 595.28);
+    const pdfRasters = inspectPdfImages(first.pdf, [[width, height]]);
+    const a4Rasters = inspectPdfImages(first.a4, [[width, sliceHeight], [width, height - sliceHeight]]);
+    for (const jpeg of [pdfRasters[0], a4Rasters[0]]) {
+      const interior = await imagePixels(page, { image: jpeg.toString("base64"), type: "image/jpeg", rectangle: [20, 20, 20, 20] });
+      assert.ok(interior.samples.flat().every((channel) => channel <= 8), "PDF redaction interior is not black");
+    }
+
+    const redacted = await visibleImage(page);
+    await enterRedact(page);
+    await dragImage(page, 225, 310, 350, 390);
+    await page.click("#redact-cancel");
+    assert.equal((await visibleImage(page)).src, redacted.src, "Cancel changed an applied redaction");
+
+    // A Crop applied after Redact reads only the flattened preview.
+    await enterCrop(page);
+    await dragImage(page, 40, 40, 430, 480);
+    await page.click("#crop-apply");
+    await waitForStatus(page, "Crop applied");
+    assert.notEqual((await visibleImage(page)).src, redacted.src);
+    assert.equal(await page.$("#crop-reset:not([hidden])"), null);
+    const black = await imagePixels(page, { rectangle: [0, 0, 20, 20] });
+    assert.deepEqual(black.samples.flat(), Array(9).fill(0));
+
+    await enterRedact(page);
+    await dragImage(page, 65, 80, 135, 180);
+    await page.click("#redact-apply");
+    await waitForStatus(page, "Redactions applied");
+    assert.deepEqual((await imagePixels(page, { rectangle: [0, 0, 20, 20] })).samples.flat(), Array(9).fill(0));
+    await page.click("#restore-original");
+    await page.waitForSelector("#restore-dialog[open]");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.$("#restore-dialog[open]"), null);
+    assert.deepEqual((await imagePixels(page, { rectangle: [0, 0, 20, 20] })).samples.flat(), Array(9).fill(0));
+    await page.reload();
+    await waitForStatus(page, "redacted preview ended");
+    assert.equal(await page.$("#shot:not([hidden])"), null);
+    await assertExportsLocked(page, true);
+    await page.click("#restore-original");
+    await page.click('#restore-dialog button[value="restore"]');
+    await waitForStatus(page, "Previously concealed information is visible again");
+    const restored = await previewPng(page);
+    assert.deepEqual(restored, source, "the stored capture must stay byte-for-byte intact");
+
+    // Change only concealed pixels, then compare the complete output files.
+    const variant = await overwriteFixture(page, basePng, boxes, [30, 185, 65, 255]);
+    assert.notEqual((await imagePixels(page, { image: variant.toString("base64") })).digest,
+      (await imagePixels(page, { image: basePng.toString("base64") })).digest);
+    const variantId = await storeFixture(page, variant);
+    await page.goto(`${origin}/result.html?id=${variantId}`);
+    await page.waitForSelector("#redact:not(:disabled)");
+    assert.deepEqual(await drawRegions(), boxes);
+    await page.click("#redact-apply");
+    await waitForStatus(page, "Redactions applied");
+    const other = path.join(downloads, "variant");
+    fs.mkdirSync(other);
+    await context.setDownloadBehavior({ policy: "allow", downloadPath: other });
+    const second = await collectRedactedExports(page, other);
+    assert.deepEqual(second, first);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(externalRequests, []);
+
+    if (redactEvidence) {
+      fs.writeFileSync(path.join(redactEvidence, "verified-redacted.png"), first.png);
+      fs.writeFileSync(path.join(redactEvidence, "verified-redacted.pdf"), first.pdf);
+      fs.writeFileSync(path.join(redactEvidence, "verified-redacted-a4.pdf"), first.a4);
+      const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
+      fs.writeFileSync(path.join(redactEvidence, "redaction-verification.json"), JSON.stringify({
+        chrome: await browser.version(),
+        originals: [sha(basePng), sha(variant)],
+        workingImage: { width, height, rectangles: boxes, rgbaSha256Base64: expectedPixels.digest },
+        identicalAcrossOriginals: {
+          clipboardRGBA: first.clipboard.digest,
+          png: sha(first.png), pdf: sha(first.pdf), a4Pdf: sha(first.a4),
+        },
+        embeddedRasters: { singlePage: pdfRasters.map(sha), a4: a4Rasters.map(sha) },
+      }, null, 2) + "\n");
+    }
+    console.log("REDACT matched every RGBA pixel, checked both PDF raster streams and matched all four exports across distinct originals.");
+  } finally {
+    await browser.close();
+    fs.rmSync(downloads, { recursive: true, force: true });
+  }
+});
+
+test("long redactions stay black across PNG bands and recover from a partial encoding failure", { timeout: 90000 }, async (t) => {
+  const executablePath = findChrome();
+  if (!executablePath) {
+    if (process.env.REQUIRE_BROWSER === "1") assert.fail("Chrome is required for the long redaction regression");
+    return t.skip("No Chrome or Chromium found");
+  }
+  const { browser, page, errors } = await openResult(executablePath, extension, "en-US", undefined, { cards: 35 });
+  try {
+    await page.setViewport({ width: 1280, height: 850 });
+    await enterRedact(page);
+    const original = await visibleImage(page);
+    const x = original.left + 105;
+    await page.mouse.move(x, original.top + 120);
+    await page.mouse.down();
+    await page.mouse.move(x + 180, 610);
+    await page.mouse.wheel({ deltaY: 6000 });
+    await page.waitForFunction(() => scrollY > 5000);
+    await page.mouse.up();
+    const [[left, top, right, bottom]] = await getBoxes(page);
+    assert.equal(await page.$eval("#redact-bar", (bar) => Math.round(bar.getBoundingClientRect().top)), 0);
+    assert.ok(right > left + 100 && bottom > top + 5500, "redaction did not follow the scrolling pointer");
+
+    await page.evaluate(() => {
+      let failSecondBand = true;
+      window.allocatedBands = [];
+      window.OffscreenCanvas = new Proxy(OffscreenCanvas, {
+        construct(target, args) {
+          window.allocatedBands.push(args);
+          if (failSecondBand && window.allocatedBands.length === 2) {
+            failSecondBand = false;
+            throw new Error("Simulated failure after writing the first band");
+          }
+          return Reflect.construct(target, args);
+        },
+      });
+    });
+    await page.click("#redact-apply");
+    await page.waitForFunction(() => document.querySelector("#redact-status").textContent.includes("Could not apply"));
+    assert.equal((await visibleImage(page)).src, original.src);
+    await assertExportsLocked(page, true);
+    await page.click("#redact-apply");
+    await waitForStatus(page, "Redactions applied");
+    const bands = await page.evaluate(() => window.allocatedBands);
+    assert.ok(bands.length >= 4 && bands.every(([width, rows]) => width * rows <= 8_000_000), JSON.stringify(bands));
+    const seam = bands[0][1];
+    assert.ok(seam > top && seam < bottom);
+    const aroundSeam = await imagePixels(page, { rectangle: [left + 12, seam - 5, 20, 10] });
+    const expected = await page.evaluate(async () => {
+      const pixels = new Uint8Array(20 * 10 * 4);
+      for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+      return new Uint8Array(await crypto.subtle.digest("SHA-256", pixels)).toBase64();
+    });
+    assert.equal(aroundSeam.digest, expected);
+    assert.deepEqual(errors, []);
+    console.log(`REDACT long ${original.nativeWidth} × ${original.nativeHeight}, ${Math.max(...bands.map(([width, rows]) => width * rows))} pixels per band, recovered after an interrupted encode.`);
   } finally {
     await browser.close();
   }

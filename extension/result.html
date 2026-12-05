@@ -42,13 +42,23 @@
         </section>
         <div class="group group-management" role="group" aria-labelledby="management-label">
           <span id="management-label" hidden data-i18n="screenshotManagement">Screenshot management</span>
-          <button id="crop" type="button" disabled aria-controls="crop-bar" aria-expanded="false">
-            <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 1.75v10.5h10.25M1.75 4h10.5v10.25"/>
-            </svg>
-            <span data-i18n="cropButton">Crop</span>
-          </button>
-          <button id="crop-reset" class="quiet" type="button" hidden disabled data-i18n="cropReset">Reset crop</button>
+          <div class="editing-actions" role="group" aria-label="Editing" data-aria-label="editActions">
+            <button id="crop" type="button" disabled aria-controls="crop-bar" aria-expanded="false">
+              <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 1.75v10.5h10.25M1.75 4h10.5v10.25"/>
+              </svg>
+              <span data-i18n="cropButton">Crop</span>
+            </button>
+            <button id="redact" type="button" disabled aria-controls="redact-bar" aria-expanded="false">
+              <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                <path d="M2.5 3.5h11m-11 9h11"/>
+                <rect x="2" y="6" width="12" height="4" rx="1" fill="currentColor" stroke="none"/>
+              </svg>
+              <span data-i18n="redactButton">Redact</span>
+            </button>
+            <button id="crop-reset" class="quiet" type="button" hidden disabled data-i18n="cropReset">Reset crop</button>
+            <button id="restore-original" class="quiet" type="button" hidden disabled data-i18n="restoreOriginal">Restore original</button>
+          </div>
           <details class="privacy">
             <summary class="quiet" data-i18n="privacy">Privacy</summary>
             <div class="privacy-panel">
@@ -68,7 +78,7 @@
         <p id="status" class="status" role="status" data-i18n="opening">Opening the screenshot…</p>
       </div>
     </header>
-    <section id="crop-bar" aria-labelledby="crop-help" hidden>
+    <section class="edit-bar" id="crop-bar" aria-labelledby="crop-help" hidden>
       <div class="crop-info">
         <span id="crop-help" data-i18n="cropHelp">Drag to select. Use arrows on a handle to adjust.</span>
         <output id="crop-dimensions" aria-live="polite"></output>
@@ -79,12 +89,25 @@
         <button id="crop-cancel" type="button" class="quiet" data-i18n="cropCancel">Cancel</button>
       </div>
     </section>
+    <section class="edit-bar" id="redact-bar" aria-labelledby="redact-help" hidden>
+      <div class="crop-info">
+        <span id="redact-help" data-i18n="redactHelp">Drag to cover areas.</span>
+        <output id="redact-count" aria-live="polite"></output>
+        <p id="redact-status" class="status" role="status"></p>
+      </div>
+      <div class="actions">
+        <button id="redact-undo" class="quiet" type="button" data-i18n="redactUndo">Undo last</button>
+        <button id="redact-apply" type="button" data-i18n="cropApply">Apply</button>
+        <button id="redact-cancel" class="quiet" type="button" data-i18n="cropCancel">Cancel</button>
+      </div>
+    </section>
     <main>
       <p id="capture-path" hidden data-capture-path=""></p>
       <div class="shot-frame">
         <img id="shot" alt="Full page screenshot" hidden draggable="false" />
-        <div id="crop-surface" hidden>
+        <div id="crop-surface" role="group" aria-label="Selection" data-aria-label="editSelection" hidden>
           <div class="crop-mask" aria-hidden="true"></div>
+          <div id="redaction-boxes" aria-hidden="true"></div>
           <div class="crop-handles" role="group" aria-describedby="crop-help crop-dimensions">
             <button type="button" data-corner="nw" data-crop-label="cropTopLeft"></button>
             <button type="button" data-corner="ne" data-crop-label="cropTopRight"></button>
@@ -94,6 +117,14 @@
         </div>
       </div>
     </main>
+    <dialog id="restore-dialog" aria-labelledby="restore-title" aria-describedby="restore-help">
+      <h2 id="restore-title" data-i18n="restoreOriginal">Restore original</h2>
+      <p id="restore-help" data-i18n="restoreConfirm"></p>
+      <form class="actions" method="dialog">
+        <button class="quiet" value="cancel" autofocus data-i18n="cropCancel">Cancel</button>
+        <button value="restore" data-i18n="restoreOriginal">Restore original</button>
+      </form>
+    </dialog>
     <script type="module" src="result.js"></script>
   </body>
 </html>

@@ -3,8 +3,8 @@
   "name": "Page to PDF — Full Page Screenshot",
   "description": "__MSG_appDesc__",
   "default_locale": "en",
-  "version": "1.0.29",
-  "version_name": "1.0.29-dev",
+  "version": "1.0.30",
+  "version_name": "1.0.30-dev",
   "homepage_url": "https://page-to-pdf-screenshot.vercel.app/",
   "action": {
     "default_title": "__MSG_actionTitle__",

@@ -49,9 +49,11 @@ const arrows = {
   ArrowDown: [0, 1],
 };
 
-export function createCropSelection(surface, bar, onChange) {
+export function createRectangleSelection(surface, { onChange, onCommit }) {
   const handles = surface.querySelector(".crop-handles");
   let image = null;
+  let bar = null;
+  let multiple = false;
   let width = 0;
   let height = 0;
   let rect = null;
@@ -117,6 +119,15 @@ export function createCropSelection(surface, bar, onChange) {
     }
   }
 
+  function commit() {
+    const { width, height } = cropSize(rect);
+    if (!width || !height) return;
+    const completed = rect;
+    rect = null;
+    onCommit(completed);
+    render();
+  }
+
   surface.addEventListener("pointerdown", (event) => {
     if (surface.inert || drag || !event.isPrimary || event.button !== 0) return;
     const handle = event.target.closest("[data-corner]");
@@ -145,6 +156,7 @@ export function createCropSelection(surface, bar, onChange) {
     drag.last = event;
     updateDrag();
     endDrag();
+    if (multiple) commit();
   });
 
   for (const type of ["pointercancel", "lostpointercapture"]) {
@@ -157,9 +169,25 @@ export function createCropSelection(surface, bar, onChange) {
     if (drag) updateDrag();
   }, { passive: true });
 
-  handles.addEventListener("keydown", (event) => {
-    const delta = arrows[event.key];
+  surface.addEventListener("keydown", (event) => {
     const corner = event.target.dataset.corner;
+    if (multiple && !drag && event.key === "Enter") {
+      event.preventDefault();
+      if (corner) {
+        commit();
+        surface.focus({ preventScroll: true });
+      } else if (!rect || !cropSize(rect).width || !cropSize(rect).height) {
+        const top = Math.min(height - 1, point({
+          clientX: 0,
+          clientY: bar.getBoundingClientRect().bottom + 16,
+        }).y);
+        rect = { left: 0, top, right: Math.max(1, Math.round(width / 8)), bottom: Math.min(height, top + 80) };
+        render();
+        handles.querySelector('[data-corner="se"]').focus();
+      }
+      return;
+    }
+    const delta = arrows[event.key];
     if (!delta || !corner || drag) return;
     event.preventDefault();
     const step = event.shiftKey ? 100 : 1;
@@ -168,18 +196,31 @@ export function createCropSelection(surface, bar, onChange) {
   });
 
   return {
-    start(nextImage) {
+    start(nextImage, options) {
       image = nextImage;
+      bar = options.bar;
+      multiple = Boolean(options.multiple);
       width = image.naturalWidth;
       height = image.naturalHeight;
-      rect = { left: 0, top: 0, right: width, bottom: height };
+      rect = multiple ? null : { left: 0, top: 0, right: width, bottom: height };
+      surface.dataset.mode = multiple ? "redact" : "crop";
+      const help = multiple ? "redact-help redact-count" : "crop-help crop-dimensions";
+      surface.setAttribute("aria-describedby", help);
+      handles.setAttribute("aria-describedby", help);
+      if (multiple) surface.tabIndex = 0;
       surface.hidden = false;
       render();
     },
     stop() {
       endDrag();
       surface.hidden = true;
+      surface.removeAttribute("tabindex");
       image = null;
+    },
+    clear() {
+      endDrag();
+      rect = null;
+      render();
     },
     get rect() { return rect; },
   };

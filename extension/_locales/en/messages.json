@@ -277,5 +277,53 @@
   },
   "cropSession": {
     "message": "Crop applies in this tab"
+  },
+  "editActions": {
+    "message": "Editing"
+  },
+  "editSelection": {
+    "message": "Image selection"
+  },
+  "redactButton": {
+    "message": "Redact"
+  },
+  "redactHelp": {
+    "message": "Drag to cover areas. Keyboard: Enter to start, arrows on handles, Enter to add."
+  },
+  "redactCount": {
+    "message": "Areas to redact: $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "redactUndo": {
+    "message": "Undo last"
+  },
+  "redactApplied": {
+    "message": "Redactions applied."
+  },
+  "redactFailed": {
+    "message": "Could not apply redactions. Try again or cancel to keep the previous image."
+  },
+  "redactSession": {
+    "message": "Exports are redacted. Original stored locally. Reload asks before showing it."
+  },
+  "redactReload": {
+    "message": "The redacted preview ended when this tab reloaded. Choose Restore original to continue."
+  },
+  "restoreOriginal": {
+    "message": "Restore original"
+  },
+  "restoreConfirm": {
+    "message": "Restoring the original removes this tab’s edits. Previously concealed information will be visible in the preview and in new exports."
+  },
+  "originalVisible": {
+    "message": "Original restored. Previously concealed information is visible again."
+  },
+  "restoreFailed": {
+    "message": "Could not restore the original screenshot."
   }
 }
