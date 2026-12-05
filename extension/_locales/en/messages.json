@@ -325,5 +325,23 @@
   },
   "restoreFailed": {
     "message": "Could not restore the original screenshot."
+  },
+  "zoomControls": {
+    "message": "Preview zoom"
+  },
+  "zoomOut": {
+    "message": "Zoom out"
+  },
+  "zoomIn": {
+    "message": "Zoom in"
+  },
+  "zoomNative": {
+    "message": "View at 100 percent"
+  },
+  "zoomFit": {
+    "message": "Fit"
+  },
+  "zoomFitWidth": {
+    "message": "Fit to width"
   }
 }

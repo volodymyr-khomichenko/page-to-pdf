@@ -325,5 +325,23 @@
   },
   "restoreFailed": {
     "message": "Не вдалося відновити оригінальний знімок."
+  },
+  "zoomControls": {
+    "message": "Масштаб перегляду"
+  },
+  "zoomOut": {
+    "message": "Зменшити масштаб"
+  },
+  "zoomIn": {
+    "message": "Збільшити масштаб"
+  },
+  "zoomNative": {
+    "message": "Показати в масштабі 100 відсотків"
+  },
+  "zoomFit": {
+    "message": "Умістити"
+  },
+  "zoomFitWidth": {
+    "message": "Умістити за шириною"
   }
 }

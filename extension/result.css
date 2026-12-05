@@ -11,15 +11,21 @@
 
 * { box-sizing: border-box; }
 
+html { scrollbar-gutter: stable; }
+
 body {
   margin: 0;
+  min-width: var(--preview-page-width, 0px);
   background: var(--paper);
   color: var(--ink);
+  overflow-anchor: none;
 }
 
 .top {
   position: sticky;
   top: 0;
+  left: 0;
+  width: var(--preview-viewport, 100%);
   z-index: 2;
   background: var(--paper);
   border-bottom: 1px solid var(--line);
@@ -194,6 +200,19 @@ details[open] summary::after { transform: translateY(2px) rotate(225deg); }
 .meta img { flex: none; }
 #meta { overflow-wrap: anywhere; }
 
+.zoom-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.zoom-controls button { min-height: 26px; padding-inline: 6px; }
+#zoom-out, #zoom-in { min-width: 26px; font-size: 16px; }
+#zoom-level { min-width: 6ch; text-align: center; font-variant-numeric: tabular-nums; }
+.zoom-controls button[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); }
+
 .status {
   margin: 0;
   color: var(--ink);
@@ -211,7 +230,6 @@ main { padding: 12px clamp(8px, 1.5vw, 24px) 32px; }
 .shot-frame {
   position: relative;
   width: fit-content;
-  max-width: 100%;
   margin: 0 auto;
   border: 1px solid var(--line);
 }
@@ -220,17 +238,19 @@ main { padding: 12px clamp(8px, 1.5vw, 24px) 32px; }
 
 #shot {
   display: block;
-  max-width: 100%;
+  width: 100%;
   height: auto;
 }
 
 [hidden] { display: none !important; }
 
-.editing .top { position: static; }
+.editing .top { top: auto; }
 
 .edit-bar {
   position: sticky;
   top: 0;
+  left: 0;
+  width: var(--preview-viewport, 100%);
   z-index: 3;
   display: flex;
   flex-wrap: wrap;
@@ -241,6 +261,15 @@ main { padding: 12px clamp(8px, 1.5vw, 24px) 32px; }
   border-bottom: 1px solid var(--line);
   background: var(--paper);
   font-size: 12px;
+}
+
+.edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-inline-start: auto;
+  gap: 6px 16px;
 }
 
 .crop-info {
@@ -349,8 +378,17 @@ main { padding: 12px clamp(8px, 1.5vw, 24px) 32px; }
 }
 
 @media (max-width: 480px) {
-  .top { position: static; }
+  .top { display: contents; }
+  .toolbar, .meta-row {
+    position: sticky;
+    left: 0;
+    width: var(--preview-viewport, 100%);
+    background: var(--paper);
+    z-index: 2;
+  }
   .toolbar { grid-template-columns: 1fr; }
+  .meta-row { top: 0; border-bottom: 1px solid var(--line); }
+  .editing .meta-row { top: auto; }
   .group { justify-content: space-between; gap: 6px; }
   .group.group-image {
     padding: 8px 0 0;

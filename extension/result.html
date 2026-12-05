@@ -74,6 +74,13 @@
           <img src="icons/icon32.png" alt="" width="16" height="16" />
           <span id="meta"></span>
         </div>
+        <div class="zoom-controls" id="zoom-controls" role="group" aria-label="Preview zoom" data-aria-label="zoomControls">
+          <button id="zoom-out" type="button" aria-label="Zoom out" data-aria-label="zoomOut" disabled>−</button>
+          <output id="zoom-level" aria-live="polite">—</output>
+          <button id="zoom-in" type="button" aria-label="Zoom in" data-aria-label="zoomIn" disabled>+</button>
+          <button id="zoom-native" type="button" aria-label="View at 100 percent" data-aria-label="zoomNative" aria-pressed="false" disabled>100%</button>
+          <button id="zoom-fit" type="button" data-i18n="zoomFit" aria-label="Fit to width" data-aria-label="zoomFitWidth" aria-pressed="false" disabled>Fit</button>
+        </div>
         <small id="storage-note" hidden data-i18n="localStorageNote">Stored in this browser</small>
         <p id="status" class="status" role="status" data-i18n="opening">Opening the screenshot…</p>
       </div>
@@ -84,9 +91,11 @@
         <output id="crop-dimensions" aria-live="polite"></output>
         <p id="crop-status" class="status" role="status"></p>
       </div>
-      <div class="actions">
-        <button id="crop-apply" type="button" data-i18n="cropApply">Apply</button>
-        <button id="crop-cancel" type="button" class="quiet" data-i18n="cropCancel">Cancel</button>
+      <div class="edit-actions">
+        <div class="actions">
+          <button id="crop-apply" type="button" data-i18n="cropApply">Apply</button>
+          <button id="crop-cancel" type="button" class="quiet" data-i18n="cropCancel">Cancel</button>
+        </div>
       </div>
     </section>
     <section class="edit-bar" id="redact-bar" aria-labelledby="redact-help" hidden>
@@ -95,10 +104,12 @@
         <output id="redact-count" aria-live="polite"></output>
         <p id="redact-status" class="status" role="status"></p>
       </div>
-      <div class="actions">
-        <button id="redact-undo" class="quiet" type="button" data-i18n="redactUndo">Undo last</button>
-        <button id="redact-apply" type="button" data-i18n="cropApply">Apply</button>
-        <button id="redact-cancel" class="quiet" type="button" data-i18n="cropCancel">Cancel</button>
+      <div class="edit-actions">
+        <div class="actions">
+          <button id="redact-undo" class="quiet" type="button" data-i18n="redactUndo">Undo last</button>
+          <button id="redact-apply" type="button" data-i18n="cropApply">Apply</button>
+          <button id="redact-cancel" class="quiet" type="button" data-i18n="cropCancel">Cancel</button>
+        </div>
       </div>
     </section>
     <main>

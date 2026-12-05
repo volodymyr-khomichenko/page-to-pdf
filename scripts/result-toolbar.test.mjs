@@ -88,6 +88,7 @@ async function storeFixture(page, source) {
 
 async function snapshot(page, width, filename) {
   await page.setViewport({ width, height: width < 480 ? 844 : 900 });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   if (filename && evidenceDir) {
     fs.mkdirSync(evidenceDir, { recursive: true });
     await page.screenshot({ path: path.join(evidenceDir, filename) });
@@ -303,6 +304,8 @@ test("result toolbar separates exports and keeps copy, privacy and deletion loca
     await uk.page.click("#redact-apply");
     await waitForStatus(uk.page, "Вибрані області приховано");
     assert.equal(await uk.page.$eval("#restore-original", (node) => node.textContent), "Відновити оригінал");
+    assert.equal(await uk.page.$eval("#zoom-fit", (node) => node.textContent), "Умістити");
+    assert.equal(await uk.page.$eval("#zoom-in", (node) => node.getAttribute("aria-label")), "Збільшити масштаб");
     assert.equal(await uk.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     assert.deepEqual(uk.errors, []);
     assert.deepEqual(uk.externalRequests, []);
@@ -709,6 +712,7 @@ test("redaction exports are independent of the original pixels beneath the recta
     await dragImage(page, 650, 300, 1300, 1550);
     await page.click("#crop-apply");
     await waitForStatus(page, "Crop applied");
+    await page.click("#zoom-native");
     const basePng = await previewPng(page);
     const base = await visibleImage(page);
     assert.ok(base.nativeHeight > 1.5 * base.nativeWidth);
@@ -827,6 +831,7 @@ test("redaction exports are independent of the original pixels beneath the recta
     const variantId = await storeFixture(page, variant);
     await page.goto(`${origin}/result.html?id=${variantId}`);
     await page.waitForSelector("#redact:not(:disabled)");
+    await page.click("#zoom-native");
     assert.deepEqual(await drawRegions(), boxes);
     await page.click("#redact-apply");
     await waitForStatus(page, "Redactions applied");
@@ -918,5 +923,236 @@ test("long redactions stay black across PNG bands and recover from a partial enc
     console.log(`REDACT long ${original.nativeWidth} × ${original.nativeHeight}, ${Math.max(...bands.map(([width, rows]) => width * rows))} pixels per band, recovered after an interrupted encode.`);
   } finally {
     await browser.close();
+  }
+});
+
+const zoomEvidence = process.env.PAGE_TO_PDF_ZOOM_EVIDENCE;
+
+async function zoomScreenshot(page, name) {
+  if (!zoomEvidence) return;
+  fs.mkdirSync(zoomEvidence, { recursive: true });
+  await page.screenshot({ path: path.join(zoomEvidence, `zoom-${name}.png`) });
+}
+
+async function assertFit(page) {
+  await page.waitForFunction(() => {
+    const frame = document.querySelector(".shot-frame");
+    const root = document.documentElement;
+    const main = getComputedStyle(document.querySelector("main"));
+    const gutter = parseFloat(main.paddingLeft) + parseFloat(main.paddingRight);
+    return Math.abs(frame.getBoundingClientRect().width - (root.getBoundingClientRect().width - gutter)) < 1;
+  }, { timeout: 5000 }).catch(async (error) => {
+    const state = await page.evaluate(() => ({
+      viewport: document.documentElement.getBoundingClientRect().width,
+      scrollWidth: document.documentElement.scrollWidth,
+      frame: document.querySelector(".shot-frame").getBoundingClientRect().width,
+      image: document.querySelector("#shot").naturalWidth,
+      level: document.querySelector("#zoom-level").textContent,
+    }));
+    throw new Error(`Fit geometry: ${JSON.stringify(state)}`, { cause: error });
+  });
+  assert.equal(await page.$eval("#zoom-fit", (button) => button.getAttribute("aria-pressed")), "true");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+}
+
+async function selectionEdges(page) {
+  return page.$eval("#crop-surface", (element) =>
+    ["--left", "--top", "--right", "--bottom"].map((name) => element.style.getPropertyValue(name)));
+}
+
+async function viewingPoint(page) {
+  return page.evaluate(() => {
+    const image = document.querySelector("#shot");
+    const bounds = image.getBoundingClientRect();
+    const width = document.documentElement.getBoundingClientRect().width;
+    const height = document.documentElement.clientHeight;
+    const top = document.querySelector(".top");
+    const group = document.querySelector("#zoom-controls");
+    const occlusion = Math.max(top.getBoundingClientRect().bottom,
+      (group.closest(".edit-bar") || group.parentElement).getBoundingClientRect().bottom);
+    return {
+      x: (width / 2 - bounds.left) * image.naturalWidth / bounds.width,
+      y: ((height + occlusion) / 2 - bounds.top) * image.naturalHeight / bounds.height,
+      scrollX, scrollY, controls: group.getBoundingClientRect().right,
+      viewportWidth: width,
+    };
+  });
+}
+
+test("Zoom and Fit preserve the viewing position, native scale and edit coordinates", { timeout: 90000 }, async (t) => {
+  const executablePath = findChrome();
+  if (!executablePath) {
+    if (process.env.REQUIRE_BROWSER === "1") assert.fail("Chrome is required for the zoom regression");
+    return t.skip("No Chrome or Chromium found");
+  }
+
+  const { browser, page, origin, errors } = await openResult(executablePath, extension, "en-US", undefined, { dpr: 2 });
+  const downloads = fs.mkdtempSync(path.join(os.tmpdir(), "ptp-zoom-"));
+  try {
+    await page.setViewport({ width: 1440, height: 1000, deviceScaleFactor: 2 });
+    await assertFit(page);
+    const original = await visibleImage(page);
+    assert.ok(original.nativeWidth > 2800 && original.nativeHeight > 4500);
+    const expectedLabel = await page.evaluate(() => {
+      const img = document.querySelector("#shot");
+      return new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 2 })
+        .format(img.getBoundingClientRect().width / img.naturalWidth);
+    });
+    assert.equal(await page.$eval("#zoom-level", (output) => output.textContent), expectedLabel);
+    await zoomScreenshot(page, "fit");
+
+    await page.focus("#zoom-native");
+    await page.keyboard.press("Tab");
+    assert.equal(await page.$eval("#zoom-fit", (button) => button.matches(":focus-visible")), true);
+    await page.click("#zoom-native");
+    assert.equal((await visibleImage(page)).width, original.nativeWidth);
+    assert.equal(await page.$eval("#zoom-level", (output) => output.textContent), "100%");
+    await page.evaluate(() => window.scrollTo(480, 750));
+    const before = await viewingPoint(page);
+    assert.ok(before.scrollX > 0 && before.scrollY > 0);
+    assert.ok(before.controls <= before.viewportWidth, "horizontal pan hid the zoom controls");
+    await zoomScreenshot(page, "native");
+
+    await page.click("#zoom-in");
+    const after = await viewingPoint(page);
+    assert.ok(Math.abs(after.x - before.x) < 2 && Math.abs(after.y - before.y) < 2,
+      `view jumped from ${JSON.stringify(before)} to ${JSON.stringify(after)}`);
+    assert.equal(await page.$eval("#zoom-level", (output) => output.textContent), "125%");
+    await zoomScreenshot(page, "increased");
+
+    async function zoomToLimit(id) {
+      await page.$eval(id, (button) => {
+        for (let n = 0; n < 20 && !button.disabled; n += 1) button.click();
+      });
+      assert.equal(await page.$eval(id, (button) => button.disabled), true);
+    }
+    await zoomToLimit("#zoom-in");
+    assert.equal(await page.$eval("#zoom-level", (output) => output.textContent), "400%");
+    await zoomToLimit("#zoom-out");
+    assert.equal(await page.$eval("#zoom-level", (output) => output.textContent), "10%");
+    assert.equal((await visibleImage(page)).src, original.src);
+
+    await page.click("#zoom-fit");
+    await assertFit(page);
+    await page.evaluate(() => window.scrollTo(0, 500));
+    const resizeBefore = await viewingPoint(page);
+    await page.setViewport({ width: 980, height: 930, deviceScaleFactor: 2 });
+    await assertFit(page);
+    const resized = await viewingPoint(page);
+    assert.ok(resized.scrollY > 0 && Math.abs(resized.y - resizeBefore.y) < 120,
+      `resizing jumped away from the viewed region: ${resizeBefore.y} → ${resized.y}`);
+
+    await page.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      await chrome.tabs.setZoom(tab.id, 1.25);
+    });
+    await assertFit(page);
+    assert.ok(await page.evaluate(() => devicePixelRatio > 2), "expected browser zoom with HiDPI");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await enterCrop(page);
+    const originalBlob = await previewPng(page);
+    await dragImage(page, 250, 200, 900, 1500);
+    const selected = await selectionEdges(page);
+    assert.ok(selected.every(Boolean));
+    assert.ok(await page.$("#crop-bar #zoom-controls"));
+    await page.click("#zoom-in");
+    await page.evaluate(() => window.scrollBy(35, 70));
+    assert.deepEqual(await selectionEdges(page), selected);
+    assert.equal(await page.$eval(".crop-handles", (handle) => {
+      const image = document.querySelector("#shot").getBoundingClientRect();
+      const overlay = handle.getBoundingClientRect();
+      const { style } = handle.parentElement;
+      const x = image.left + image.width * parseFloat(style.getPropertyValue("--left")) / 100;
+      const y = image.top + image.height * parseFloat(style.getPropertyValue("--top")) / 100;
+      return Math.abs(overlay.left - x) < 1 && Math.abs(overlay.top - y) < 1;
+    }), true);
+    const handle = '[data-corner="se"]';
+    await page.focus(handle);
+    await page.keyboard.press("ArrowRight");
+    const edges = await selectionEdges(page);
+    assert.notEqual(edges[2], selected[2], "zoom broke keyboard handle adjustment");
+    assert.deepEqual(edges.filter((_, index) => index !== 2), selected.filter((_, index) => index !== 2));
+    const rect = edges.map((edge, index) => Math.round(parseFloat(edge) / 100
+      * (index % 2 === 0 ? original.nativeWidth : original.nativeHeight)));
+    const [left, top, right, bottom] = rect;
+    const expectedCrop = await imagePixels(page, {
+      image: originalBlob.toString("base64"), rectangle: [left, top, right - left, bottom - top],
+    });
+    await zoomScreenshot(page, "editing");
+    const editLevel = await page.$eval("#zoom-level", (output) => output.textContent);
+    await page.click("#crop-apply");
+    await waitForStatus(page, "Crop applied");
+    assert.equal(await page.$eval("#zoom-level", (output) => output.textContent), editLevel);
+    assert.deepEqual(await imagePixels(page, {}), expectedCrop);
+
+    await page.click("#zoom-native");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const unredacted = await previewPng(page);
+    await enterRedact(page);
+    await dragImage(page, 60, 50, 180, 160);
+    const firstRect = await getBoxes(page);
+    assert.equal(firstRect.length, 1);
+    await page.click("#zoom-fit");
+    await assertFit(page);
+    assert.deepEqual(await getBoxes(page), firstRect);
+    await dragImage(page, 190, 170, 290, 260);
+    const boxes = await getBoxes(page);
+    assert.equal(boxes.length, 2);
+    assert.deepEqual(boxes[0], firstRect[0]);
+    const flattened = await overwriteFixture(page, unredacted, boxes, [0, 0, 0, 255]);
+    const expected = await imagePixels(page, { image: flattened.toString("base64") });
+    await assertExportsLocked(page, true);
+    await page.click("#redact-apply");
+    await waitForStatus(page, "Redactions applied");
+    await assertFit(page);
+    assert.deepEqual(await imagePixels(page, {}), expected);
+
+    const context = browser.defaultBrowserContext();
+    await context.overridePermissions(origin, ["clipboard-read", "clipboard-write"]);
+    await context.setDownloadBehavior({ policy: "allow", downloadPath: downloads });
+    const first = await collectRedactedExports(page, downloads);
+    assert.deepEqual(first.clipboard, expected);
+    assert.deepEqual(await imagePixels(page, { image: first.png.toString("base64") }), expected);
+    const other = path.join(downloads, "zoomed");
+    fs.mkdirSync(other);
+    await context.setDownloadBehavior({ policy: "allow", downloadPath: other });
+    const redacted = await visibleImage(page);
+    await zoomToLimit("#zoom-in");
+    await page.evaluate(() => window.scrollTo(40, 250));
+    assert.equal((await visibleImage(page)).src, redacted.src);
+    assert.deepEqual(await collectRedactedExports(page, other), first, "zoom changed a clipboard or file export");
+
+    await page.reload();
+    await waitForStatus(page, "redacted preview ended");
+    assert.deepEqual(await page.$$eval("#zoom-controls button", (buttons) => buttons.map(({ disabled }) => disabled)),
+      [true, true, true, true], "zoom is available without a preview");
+    assert.equal(await page.$("#shot:not([hidden])"), null);
+    await page.click("#restore-original");
+    await page.click('#restore-dialog button[value="restore"]');
+    await waitForStatus(page, "Previously concealed information is visible again");
+    await assertFit(page);
+    assert.deepEqual(await previewPng(page), originalBlob);
+
+    const tinyPNG = await page.evaluate(async () => {
+      const canvas = new OffscreenCanvas(16, 12);
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#2449d8";
+      context.fillRect(0, 0, 16, 12);
+      return new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer()).toBase64();
+    });
+    const tiny = await storeFixture(page, Buffer.from(tinyPNG, "base64"));
+    await page.goto(`${origin}/result.html?id=${tiny}`);
+    await page.waitForSelector("#zoom-fit:not(:disabled)");
+    await assertFit(page);
+    assert.ok((await visibleImage(page)).width / 16 > 4);
+    assert.equal(await page.$eval("#zoom-in", (button) => button.disabled), true);
+    await page.click("#zoom-native");
+    assert.equal((await visibleImage(page)).width, 16);
+    assert.equal(await page.$eval("#zoom-level", (output) => output.textContent), "100%");
+    assert.deepEqual(errors, []);
+    console.log("ZOOM Fit, min/max, native, HiDPI, browser zoom, pan, selection stability, restore guard and all four export comparisons passed.");
+  } finally {
+    await browser.close();
+    fs.rmSync(downloads, { recursive: true, force: true });
   }
 });

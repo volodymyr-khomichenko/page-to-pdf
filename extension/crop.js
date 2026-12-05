@@ -97,13 +97,18 @@ export function createRectangleSelection(surface, { onChange, onCommit }) {
 
   function scrollNearEdge() {
     if (!drag) return;
-    const y = drag.last.clientY;
+    const { clientX, clientY } = drag.last;
     const top = Math.max(0, bar.getBoundingClientRect().bottom);
-    const bottom = window.innerHeight;
-    const band = Math.min(48, (bottom - top) / 4);
-    const delta = y < top + band ? -Math.min(30, (top + band - y) / 2)
-      : y > bottom - band ? Math.min(30, (y - bottom + band) / 2) : 0;
-    if (delta && band > 0) window.scrollBy(0, delta);
+    function delta(position, start, end) {
+      const band = Math.min(48, (end - start) / 4);
+      if (band <= 0) return 0;
+      if (position < start + band) return -Math.min(30, (start + band - position) / 2);
+      if (position > end - band) return Math.min(30, (position - end + band) / 2);
+      return 0;
+    }
+    const dx = delta(clientX, 0, document.documentElement.clientWidth);
+    const dy = delta(clientY, top, document.documentElement.clientHeight);
+    if (dx || dy) window.scrollBy(dx, dy);
     frame = requestAnimationFrame(scrollNearEdge);
   }
 

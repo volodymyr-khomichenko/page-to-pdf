@@ -3,6 +3,7 @@ import { sanitizeStoredError } from "./capture-rules.js";
 import { deleteShot, getShot } from "./idb.js";
 import { createRectangleSelection, cropImage, cropSize } from "./crop.js";
 import { redactImage } from "./redact.js";
+import { createPreviewZoom } from "./zoom.js";
 
 const status = document.querySelector("#status");
 const meta = document.querySelector("#meta");
@@ -53,6 +54,18 @@ for (const node of document.querySelectorAll("[data-aria-label], [data-crop-labe
   node.setAttribute("aria-label", t(node.dataset.ariaLabel || node.dataset.cropLabel));
 }
 image.alt = t("shotAlt");
+
+const zoomGroup = document.querySelector("#zoom-controls");
+const zoomHome = zoomGroup.parentElement;
+const header = document.querySelector(".top");
+const zoom = createPreviewZoom({
+  group: zoomGroup,
+  frame: image.parentElement,
+  toolbarBottom: () => Math.max(
+    header.getBoundingClientRect().bottom,
+    (zoomGroup.closest(".edit-bar") || zoomHome).getBoundingClientRect().bottom,
+  ),
+});
 
 function hasSelection() {
   const { width, height } = cropSize(selection.rect);
@@ -128,6 +141,7 @@ async function showPreview(blob, { cropped = false, redacted = false, restore = 
   image.replaceWith(next);
   image.removeAttribute("src");
   image = next;
+  zoom.setImage(image);
   if (previous) URL.revokeObjectURL(previous.url);
   storageNote.textContent = t(redacted ? "redactSession" : cropped ? "cropSession" : "localStorageNote");
   storageNote.hidden = false;
@@ -142,6 +156,7 @@ function finishEditing() {
   editMode = "";
   editor.bar.hidden = true;
   document.body.classList.remove("editing");
+  zoomHome.insertBefore(zoomGroup, storageNote);
   editor.button.setAttribute("aria-expanded", "false");
   updateControls();
   editor.button.focus({ preventScroll: true });
@@ -155,6 +170,7 @@ for (const [mode, editor] of Object.entries(editors)) {
     editor.bar.hidden = false;
     editor.status.textContent = "";
     document.body.classList.add("editing");
+    editor.bar.querySelector(".edit-actions").prepend(zoomGroup);
     editor.button.setAttribute("aria-expanded", "true");
     selection.start(image, { bar: editor.bar, multiple: mode === "redact" });
     (mode === "redact" ? cropSurface : editor.apply).focus({ preventScroll: true });
@@ -169,15 +185,17 @@ document.addEventListener("keydown", (event) => {
   finishEditing();
 });
 
-async function applyEdit(editor, render, flags, success, failure) {
+async function applyEdit(editor, render, flags, success, failure, crop) {
   busy = true;
   editor.status.textContent = t("preparing");
   updateControls();
   try {
-    await showPreview(await render(), flags);
+    const blob = await render();
+    const point = zoom.anchor();
+    await showPreview(blob, flags);
     busy = false;
     finishEditing();
-    window.scrollTo(0, 0);
+    zoom.restoreAnchor(point, crop);
     status.textContent = t(success);
   } catch {
     busy = false;
@@ -194,7 +212,7 @@ editors.crop.apply.addEventListener("click", () => {
     finishEditing();
     return;
   }
-  applyEdit(editors.crop, () => cropImage(image, rect), { cropped: true, redacted: view.redacted }, "cropApplied", "cropFailed");
+  applyEdit(editors.crop, () => cropImage(image, rect), { cropped: true, redacted: view.redacted }, "cropApplied", "cropFailed", rect);
 });
 
 editors.redact.apply.addEventListener("click", () => {
@@ -420,6 +438,7 @@ deleteButton.addEventListener("click", async () => {
     shot = null;
     image.removeAttribute("src");
     image.hidden = true;
+    zoom.setImage(null);
     meta.textContent = "";
     storageNote.hidden = true;
     status.textContent = t("shotDeleted");
