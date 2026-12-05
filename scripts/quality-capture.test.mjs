@@ -257,24 +257,30 @@ test("native pixels on 1262×24000, 2400×7300, and 900×7000", { timeout: 30000
     assert.match(meta, /4200 × 6000/);
     assert.doesNotMatch(bodyText, /secret\.example/);
     await resultTarget.evaluate(() => {
-      const button = document.querySelector("#a4");
-      button.dataset.ready = "";
-      const observer = new MutationObserver(() => {
-        if (button.disabled) button.dataset.ready = "busy";
-        if (button.dataset.ready === "busy" && !button.disabled) button.dataset.ready = "done";
-      });
-      observer.observe(button, { attributes: true, attributeFilter: ["disabled"] });
+      const create = URL.createObjectURL;
+      URL.createObjectURL = (blob) => {
+        if (blob.type === "application/pdf") window.testPdf = blob;
+        return create(blob);
+      };
     });
-    await resultTarget.click("#a4");
-    await resultTarget.waitForFunction(() => document.querySelector("#a4")?.dataset.ready === "done", { timeout: 90000 });
-    const a4Status = await resultTarget.$eval("#status", (node) => node.textContent || "");
-    assert.doesNotMatch(a4Status, /A4 page was reduced|аркуш A4 зменшено/i, a4Status);
-    await resultTarget.click("#pdf");
-    await resultTarget.waitForFunction(
-      () => /one-page PDF was scaled down/i.test(document.querySelector("#status")?.textContent || ""),
-      { timeout: 90000 },
-    );
-    console.log("QUALITY a4-fixture 4200x6000 one-page scaled, A4 slice was not");
+    for (const selector of ["#a4", "#pdf"]) {
+      await resultTarget.click(selector);
+      await resultTarget.waitForFunction(() => window.testPdf, { timeout: 90000 });
+      const { status, pdf } = await resultTarget.evaluate(async () => {
+        const blob = window.testPdf;
+        window.testPdf = null;
+        return {
+          status: document.querySelector("#status").textContent,
+          pdf: new TextDecoder("latin1").decode(await blob.arrayBuffer()),
+        };
+      });
+      assert.equal(status, "");
+      assert.doesNotMatch(pdf, /\/DCTDecode/);
+      const tiles = [...pdf.matchAll(/\/Subtype \/Image \/Width (\d+) \/Height (\d+).*?\/FlateDecode/g)];
+      assert.ok(tiles.length > 1);
+      assert.equal(tiles.reduce((sum, match) => sum + Number(match[1]) * Number(match[2]), 0), 4200 * 6000);
+    }
+    console.log("QUALITY 4200x6000 capture uses native lossless tiles for both PDF formats");
     await resultTarget.close();
     for (const extra of await browser.pages()) {
       if (extra.url().includes("result.html")) await extra.close().catch(() => {});

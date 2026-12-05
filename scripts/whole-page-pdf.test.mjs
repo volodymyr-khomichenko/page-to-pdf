@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { A4, a4Layout, buildPdf, fitOnePageImage, ONE_PAGE_PDF_LIMIT } from "../extension/pdf.js";
+import { deflateSync } from "node:zlib";
+import { A4, a4Layout, buildPdf, onePageLayout, rasterTiles, PDF_PAGE_LIMIT, PDF_TILE_LIMIT } from "../extension/pdf.js";
 import { captureIsIncomplete, isForeignTab } from "../extension/capture-rules.js";
 
 const jpeg = Buffer.from(
@@ -8,12 +9,16 @@ const jpeg = Buffer.from(
   "hex",
 );
 
-test("pdf starts at objects and points xref at them", () => {
-  const pdf = buildPdf([
-    { jpeg, imgW: 1, imgH: 1, pageW: 100, pageH: 140 },
-    { jpeg, imgW: 1, imgH: 1, pageW: 595.28, pageH: 841.89 },
+const flate = new Blob([deflateSync(Buffer.from([1, 17, 34, 51]))]);
+const pdfText = async (pages) => Buffer.from(await buildPdf(pages).arrayBuffer()).toString("latin1");
+
+test("pdf starts at objects and points xref at them", async () => {
+  const layout = onePageLayout(1, 1);
+  const [tile] = rasterTiles(1, layout);
+  const text = await pdfText([
+    { ...layout, tiles: [{ ...tile, data: new Blob([jpeg]), jpeg: true }] },
+    { ...layout, tiles: [{ ...tile, data: flate }] },
   ]);
-  const text = Buffer.from(pdf).toString("latin1");
   assert.equal(text.startsWith("%PDF-1.4"), true);
   assert.match(text, /\/Count 2/);
   const start = text.match(/startxref\n(\d+)/);
@@ -28,11 +33,12 @@ test("pdf starts at objects and points xref at them", () => {
     assert.equal(text.slice(offset, offset + `${id} 0 obj`.length), `${id} 0 obj`);
   }
   assert.ok(text.includes("/Filter /DCTDecode"));
+  assert.match(text, /\/Filter \/FlateDecode \/DecodeParms << \/Predictor 15 \/Colors 3 \/BitsPerComponent 8 \/Columns 1 >>/);
   assert.equal(jpeg[0], 0xff);
   assert.equal(jpeg[1], 0xd8);
 });
 
-test("every A4 sheet uses the same page size, including the last short one", () => {
+test("every A4 sheet uses the same page size, including the last short one", async () => {
   const layout = a4Layout(1200, 5000);
   assert.ok(layout.length > 1);
   for (const page of layout) {
@@ -42,37 +48,66 @@ test("every A4 sheet uses the same page size, including the last short one", () 
   const last = layout[layout.length - 1];
   assert.ok(last.height < layout[0].height);
   assert.ok(last.drawH < A4.height);
-  const pdf = Buffer.from(
-    buildPdf(
-      layout.map((page) => ({
-        jpeg,
-        imgW: 1,
-        imgH: 1,
-        pageW: page.pageW,
-        pageH: page.pageH,
-        drawH: page.drawH,
-      })),
-    ),
-  ).toString("latin1");
+  const pdf = await pdfText(layout.map((page) => ({
+    ...page,
+    tiles: [...rasterTiles(1200, page)].map((tile) => ({ ...tile, data: flate })),
+  })));
   const boxes = [...pdf.matchAll(/\/MediaBox \[0 0 ([0-9.]+) ([0-9.]+)\]/g)].map((match) => match.slice(1));
   assert.equal(boxes.length, layout.length);
   for (const box of boxes) {
     assert.equal(box[0], "595.28");
     assert.equal(box[1], "841.89");
   }
-  const drawY = (Math.round((A4.height - last.drawH) * 100) / 100).toString();
-  assert.ok(pdf.includes(`0 ${drawY} cm`), pdf.slice(pdf.indexOf("cm") - 40, pdf.indexOf("cm") + 2));
+  const drawY = (A4.height - last.drawH).toFixed(6).replace(/\.?0+$/, "");
+  assert.ok(pdf.includes(`0 ${drawY} cm`));
 });
 
-test("a one-page PDF image stays inside the safe pixel budget", () => {
-  const huge = fitOnePageImage(1440, 32768);
-  assert.ok(huge.width <= ONE_PAGE_PDF_LIMIT.maxEdge);
-  assert.ok(huge.height <= ONE_PAGE_PDF_LIMIT.maxEdge);
-  assert.ok(huge.width * huge.height <= ONE_PAGE_PDF_LIMIT.maxPixels);
-  assert.equal(huge.scaled, true);
-  assert.ok(Math.abs(huge.width / huge.height - 1440 / 32768) < 0.01);
-  const small = fitOnePageImage(800, 600);
-  assert.deepEqual(small, { width: 800, height: 600, scaled: false });
+function assertCoverage(width, page) {
+  let x = 0;
+  let y = page.y;
+  let rows = 0;
+  for (const tile of rasterTiles(width, page)) {
+    if (!x) rows = tile.height;
+    assert.deepEqual([tile.x, tile.y, tile.height], [x, y, rows]);
+    assert.ok(tile.width * tile.height <= PDF_TILE_LIMIT.maxPixels);
+    assert.ok(Math.max(tile.width, tile.height) <= PDF_TILE_LIMIT.maxEdge);
+    x += tile.width;
+    if (x === width) {
+      x = 0;
+      y += rows;
+    }
+  }
+  assert.equal(x, 0);
+  assert.equal(y, page.y + page.height);
+}
+
+test("one-page tiles cover the native image inside the PDF dimensions and working memory limits", () => {
+  for (const [width, height] of [[1440, 32767], [32767, 20], [800, 600], [1, 32767]]) {
+    const page = onePageLayout(width, height);
+    assertCoverage(width, page);
+    assert.ok(page.pageH <= PDF_PAGE_LIMIT);
+    assert.ok(page.pageW >= 3 && page.pageH >= 3);
+    assert.ok(Math.abs(width * page.scale * height - page.drawH * width) < 1e-6);
+  }
+  assert.equal(onePageLayout(1440, 32767).limited, false);
+  assert.equal(onePageLayout(800, 30000).limited, true);
+  assert.equal(onePageLayout(1, 32767).limited, true);
+});
+
+test("A4 row coverage and scale remain consistent, including an extremely narrow image", () => {
+  for (const [width, height] of [[4200, 6000], [1, 32767]]) {
+    const pages = a4Layout(width, height);
+    assert.ok(pages.length <= 1024);
+    let y = 0;
+    for (const page of pages) {
+      assert.equal(page.y, y);
+      assert.equal(page.scale, pages[0].scale);
+      assertCoverage(width, page);
+      y += page.height;
+    }
+    assert.equal(y, height);
+    assert.equal(pages[0].limited, width === 1);
+  }
 });
 
 test("a capture is incomplete only when the measured end was not reached", () => {

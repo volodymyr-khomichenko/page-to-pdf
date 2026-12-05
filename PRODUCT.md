@@ -15,7 +15,7 @@ Analysts, researchers, marketers, support and operations teams, and other freque
 1. Open a page you can already access in Chrome and start a full-page capture.
 2. Review the screenshot in the result tab. Use **Fit**, **100%**, or the zoom buttons to check readability. Use **Crop** to remove irrelevant areas and **Redact** to conceal sensitive content before sharing.
 3. Choose **Copy** in the PNG group to place the image on the clipboard at the available capture resolution. Paste it into the AI chat you choose. If clipboard access fails, download the PNG and attach it yourself.
-4. Use a single-page PDF or A4 PDF when the recipient prefers a document. Use **Delete** to remove the screenshot stored by the extension.
+4. Use a single-page PDF to keep the entire image on one sheet or A4 to read it across standard-size sheets. Use **Delete** to remove the screenshot stored by the extension.
 
 ## Product principles
 
@@ -32,16 +32,9 @@ Analysts, researchers, marketers, support and operations teams, and other freque
 - Copy PNG as the primary handoff. PNG download, single-page PDF, and multi-page A4 PDF all use the current preview.
 - An optional, local rectangular crop keeps the selected source pixels. The original stays intact and the crop lasts for the current result tab session.
 - Multiple opaque black redactions permanently replace selected pixels in the working PNG. Every export uses that working image. Restoring the unedited capture, including after a reload, requires confirmation.
-- Zoom & Fit changes only the preview. The controls stay available during Crop and Redact, and all exports retain the working image's pixels and dimensions.
+- Zoom & Fit changes only the preview. The controls stay available during Crop and Redact.
+- Both PDF formats embed the current working image at its available resolution. PDF exports use lossless color by default to preserve fine text, tables, and charts. Localized notices explain page and compression limits.
 - Keep up to five successful screenshots in local browser storage. A new successful capture beyond that limit replaces the oldest. A failed capture stores a separate error code. Deleting a stored screenshot leaves any clipboard copy or downloaded file intact.
-
-## Upcoming development tasks
-
-This is follow-up work outside Development Task 04.
-
-| Task | Outcome |
-| --- | --- |
-| AI-friendly PDF | Improve readability and page splitting where practical. |
 
 ## Outside product scope
 

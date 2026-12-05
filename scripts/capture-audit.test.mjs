@@ -14,7 +14,7 @@ import {
   withoutPageUrl,
   workingTileHeight,
 } from "../extension/capture-rules.js";
-import { A4_SLICE_LIMIT, fitA4Slice, fitOnePageImage } from "../extension/pdf.js";
+import { a4Layout, onePageLayout, PDF_TILE_LIMIT, rasterTiles } from "../extension/pdf.js";
 
 test("a footer below an inner scroller is kept once, under the new rows", () => {
   const layout = innerComposition(900, 820, 1400);
@@ -54,13 +54,16 @@ test("only a side past 32767 is reduced, and the reason is recorded", () => {
   assert.ok(planned.height < 1000);
 });
 
-test("a 4200×6000 A4 slice is not limited by the one-page PDF cap", () => {
-  const sliceH = Math.floor(4200 * (841.89 / 595.28));
-  const onePage = fitOnePageImage(4200, 6000);
-  const a4 = fitA4Slice(4200, sliceH);
-  assert.equal(onePage.scaled, true);
-  assert.equal(a4.scaled, false);
-  assert.ok(a4.width * a4.height <= A4_SLICE_LIMIT.maxPixels);
+test("both PDF formats keep every pixel of a 4200×6000 capture in bounded rasters", () => {
+  const width = 4200;
+  const height = 6000;
+  const a4 = a4Layout(width, height);
+  assert.equal(a4[0].height, Math.floor(width * 841.89 / 595.28));
+  for (const pages of [[onePageLayout(width, height)], a4]) {
+    const tiles = pages.flatMap((page) => [...rasterTiles(width, page)]);
+    assert.equal(tiles.reduce((sum, tile) => sum + tile.width * tile.height, 0), width * height);
+    assert.ok(tiles.every((tile) => tile.width * tile.height <= PDF_TILE_LIMIT.maxPixels));
+  }
 });
 
 test("fragment navigation stays on the same document and is not restored after a real navigation", () => {

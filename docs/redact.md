@@ -5,7 +5,7 @@ Choose **Redact** beside **Crop** and drag over each area to conceal. Each compl
 ## Export behavior
 
 - **Apply** creates a new PNG from the current preview. The renderer draws at 1:1 in bounded bands and replaces the selected pixels with opaque black before sending RGBA rows to the PNG encoder. The result contains only PNG image data, and the display overlays are removed.
-- Copy and PNG download use the flattened PNG. The existing PDF writer embeds one JPEG of the flattened preview for single-page PDF and one raster slice per A4 page. It does not receive the original capture or the selection rectangles. Existing PDF scaling and JPEG compression still apply.
+- Copy and PNG download use the flattened PNG. Both PDFs embed only lossless, opaque tiles from the flattened preview. A redacted PDF that exceeds the size budget reports an error and leaves the working image available for Crop or PNG. See [PDF export](pdf.md).
 - All export actions are disabled throughout editing and encoding. A processing failure keeps the last applied image and draft rectangles. Exports remain disabled until the user successfully applies the draft or explicitly cancels. Redacted downloads are named with a `-redacted` suffix.
 - Cropping after redacting reads the flattened pixels, so it cannot bring the hidden pixels back. Redacting after cropping works on the cropped image.
 

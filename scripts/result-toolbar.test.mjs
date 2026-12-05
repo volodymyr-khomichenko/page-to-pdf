@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { inflateSync } from "node:zlib";
 import puppeteer from "puppeteer-core";
 
 const extension = process.env.PAGE_TO_PDF_EXT || fileURLToPath(new URL("../extension/", import.meta.url));
@@ -490,17 +491,12 @@ test("crop exports the exact selected pixels and protects the original", { timeo
     const a4 = await readDownload(page, downloads, "#a4", "Redemption history-a4.pdf");
     const sliceHeight = Math.floor(width * 841.89 / 595.28);
     for (const [file, heights] of [[pdf, [height]], [a4, [sliceHeight, height - sliceHeight]]]) {
-      const images = [...file.toString("latin1").matchAll(/\/Subtype \/Image \/Width (\d+) \/Height (\d+).*?\/Length (\d+) >>\nstream\n/g)];
-      assert.deepEqual(images.map((match) => [Number(match[1]), Number(match[2])]), heights.map((h) => [width, h]));
+      const rasters = inspectPdfImages(file, heights.map((h) => [width, h]));
       let offset = 0;
-      for (const [index, match] of images.entries()) {
-        const start = match.index + match[0].length;
-        const jpeg = file.subarray(start, start + Number(match[3])).toString("base64");
-        const pagePixels = await imagePixels(page, { image: jpeg, type: "image/jpeg" });
-        const sourcePixels = await imagePixels(page, { image: encodedOriginal, rectangle: [left, top + offset, width, heights[index]] });
-        assert.ok(pagePixels.samples.flat().every((value, i) => Math.abs(value - sourcePixels.samples.flat()[i]) <= 16),
-          JSON.stringify({ source: sourcePixels.samples, pdf: pagePixels.samples }));
-        offset += heights[index];
+      for (const raster of rasters) {
+        const sourcePixels = await imagePixels(page, { image: encodedOriginal, rectangle: [left, top + offset, width, raster.height] });
+        assert.equal(rasterDigest(raster), sourcePixels.digest);
+        offset += raster.height;
       }
     }
 
@@ -682,9 +678,33 @@ function inspectPdfImages(pdf, sizes) {
     "PDF contains objects other than its catalog, pages, draw streams and raster images");
   assert.deepEqual(images.map((match) => [Number(match[1]), Number(match[2])]), sizes);
   return images.map((match) => {
+    const [, widthText, heightText, length] = match;
+    const width = Number(widthText);
+    const height = Number(heightText);
+    assert.ok(match[0].includes(`/Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 3 /BitsPerComponent 8 /Columns ${width} >>`));
     const start = match.index + match[0].length;
-    return pdf.subarray(start, start + Number(match[3]));
+    const bytes = pdf.subarray(start, start + Number(length));
+    const data = inflateSync(bytes);
+    const stride = width * 3 + 1;
+    assert.equal(data.length, stride * height);
+    const rgba = Buffer.alloc(width * height * 4, 255);
+    for (let y = 0; y < height; y += 1) {
+      const filter = data[y * stride];
+      assert.ok(filter === 1 || filter === 2, `invalid filter ${filter}`);
+      for (let x = 0; x < width; x += 1) {
+        const pixel = (y * width + x) * 4;
+        for (let channel = 0; channel < 3; channel += 1) {
+          const prior = filter === 1 ? (x && rgba[pixel - 4 + channel]) : (y && rgba[pixel - 4 * width + channel]);
+          rgba[pixel + channel] = data[y * stride + 1 + x * 3 + channel] + prior;
+        }
+      }
+    }
+    return { width, height, rgba, bytes };
   });
+}
+
+function rasterDigest(raster) {
+  return createHash("sha256").update(raster.rgba).digest("base64");
 }
 
 test("redaction exports are independent of the original pixels beneath the rectangles", { timeout: 90000 }, async (t) => {
@@ -783,9 +803,13 @@ test("redaction exports are independent of the original pixels beneath the recta
     const sliceHeight = Math.floor(width * 841.89 / 595.28);
     const pdfRasters = inspectPdfImages(first.pdf, [[width, height]]);
     const a4Rasters = inspectPdfImages(first.a4, [[width, sliceHeight], [width, height - sliceHeight]]);
-    for (const jpeg of [pdfRasters[0], a4Rasters[0]]) {
-      const interior = await imagePixels(page, { image: jpeg.toString("base64"), type: "image/jpeg", rectangle: [20, 20, 20, 20] });
-      assert.ok(interior.samples.flat().every((channel) => channel <= 8), "PDF redaction interior is not black");
+    assert.equal(rasterDigest(pdfRasters[0]), expectedPixels.digest);
+    const a4Digest = createHash("sha256");
+    for (const raster of a4Rasters) a4Digest.update(raster.rgba);
+    assert.equal(a4Digest.digest("base64"), expectedPixels.digest);
+    for (const raster of [pdfRasters[0], a4Rasters[0]]) {
+      const start = (20 * width + 20) * 4;
+      assert.deepEqual([...raster.rgba.subarray(start, start + 4)], [0, 0, 0, 255]);
     }
 
     const redacted = await visibleImage(page);
@@ -856,7 +880,7 @@ test("redaction exports are independent of the original pixels beneath the recta
           clipboardRGBA: first.clipboard.digest,
           png: sha(first.png), pdf: sha(first.pdf), a4Pdf: sha(first.a4),
         },
-        embeddedRasters: { singlePage: pdfRasters.map(sha), a4: a4Rasters.map(sha) },
+        embeddedRasters: { singlePage: pdfRasters.map(({ bytes }) => sha(bytes)), a4: a4Rasters.map(({ bytes }) => sha(bytes)) },
       }, null, 2) + "\n");
     }
     console.log("REDACT matched every RGBA pixel, checked both PDF raster streams and matched all four exports across distinct originals.");
@@ -1154,5 +1178,145 @@ test("Zoom and Fit preserve the viewing position, native scale and edit coordina
   } finally {
     await browser.close();
     fs.rmSync(downloads, { recursive: true, force: true });
+  }
+});
+
+test("PDF limits are localized and an encoding failure preserves the working image", { timeout: 90000 }, async (t) => {
+  const executablePath = findChrome();
+  if (!executablePath) {
+    if (process.env.REQUIRE_BROWSER === "1") assert.fail("Chrome is required for PDF limits");
+    return t.skip("No Chrome or Chromium found");
+  }
+  for (const [lang, notice, failure] of [
+    ["en-US", /Page fitted to the PDF size limit/, /Could not create the PDF/],
+    ["uk", /Розмір сторінки підігнано/, /Не вдалося створити PDF/],
+  ]) {
+    const { browser, page, origin, errors } = await openResult(executablePath, extension, lang);
+    try {
+      const id = await page.evaluate(async () => {
+        const { putShot } = await import(chrome.runtime.getURL("idb.js"));
+        const canvas = new OffscreenCanvas(120, 3000);
+        const ctx = canvas.getContext("2d", { alpha: false });
+        ctx.fillStyle = "#2a649f";
+        ctx.fillRect(0, 0, 120, 3000);
+        const id = crypto.randomUUID();
+        await putShot(id, { title: "Tall", blob: await canvas.convertToBlob(), created: Date.now() });
+        return id;
+      });
+      await page.goto(`${origin}/result.html?id=${id}`);
+      await page.waitForSelector("#pdf:not(:disabled)");
+      const working = await visibleImage(page);
+      await page.evaluate(() => {
+        const create = URL.createObjectURL;
+        URL.createObjectURL = (blob) => {
+          if (blob.type === "application/pdf") window.finishedPdf = blob;
+          return create(blob);
+        };
+        window.originalCanvas = OffscreenCanvas;
+        window.OffscreenCanvas = class {
+          constructor() { throw new Error("Injected PDF allocation failure"); }
+        };
+      });
+      await page.click("#pdf");
+      await page.waitForFunction(() => document.querySelector("#status").textContent);
+      assert.match(await page.$eval("#status", (node) => node.textContent), failure);
+      assert.equal(await page.evaluate(() => Boolean(window.finishedPdf)), false);
+      assert.deepEqual(await visibleImage(page), working);
+      await assertExportsLocked(page, false);
+      await page.evaluate(() => { window.OffscreenCanvas = window.originalCanvas; });
+      await page.click("#pdf");
+      await page.waitForFunction(() => Boolean(window.finishedPdf));
+      assert.match(await page.$eval("#status", (node) => node.textContent), notice);
+      assert.match(await page.evaluate(async () => window.finishedPdf.text()), /\/MediaBox \[0 0 576 14400\]/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  }
+});
+
+test("PDF encoding releases bounded canvases and uses the size fallback only when allowed", { timeout: 90000 }, async (t) => {
+  const executablePath = findChrome();
+  if (!executablePath) {
+    if (process.env.REQUIRE_BROWSER === "1") assert.fail("Chrome is required for PDF encoding");
+    return t.skip("No Chrome or Chromium found");
+  }
+  const { browser, page, errors } = await openResult(executablePath, extension, "en-US");
+  try {
+    const result = await page.evaluate(async () => {
+      const { exportPdf, PdfSizeError } = await import(chrome.runtime.getURL("pdf-export.js"));
+      async function makeImage(width, height, noise) {
+        const canvas = new OffscreenCanvas(width, height);
+        const ctx = canvas.getContext("2d", { alpha: false });
+        if (noise) {
+          const pixels = ctx.getImageData(0, 0, width, height);
+          let seed = 0x12345678;
+          for (let i = 0; i < pixels.data.length; i += 1) {
+            if (i % 4 === 3) continue;
+            seed ^= seed << 13;
+            seed ^= seed >>> 17;
+            seed ^= seed << 5;
+            pixels.data[i] = seed & 255;
+          }
+          ctx.putImageData(pixels, 0, 0);
+        }
+        const url = URL.createObjectURL(await canvas.convertToBlob());
+        const image = new Image();
+        try {
+          image.src = url;
+          await image.decode();
+          return image;
+        } finally {
+          URL.revokeObjectURL(url);
+          canvas.width = 0;
+        }
+      }
+      const entropy = await makeImage(320, 192, true);
+      const wide = await makeImage(9000, 500, false);
+      const canvases = [];
+      const Canvas = OffscreenCanvas;
+      const pixels = [];
+      window.OffscreenCanvas = class extends Canvas {
+        constructor(width, height) {
+          super(width, height);
+          pixels.push(width * height);
+          canvases.push(this);
+        }
+      };
+      const lossless = await exportPdf(entropy, false);
+      const budget = Math.floor(lossless.blob.size * 0.85);
+      const compressed = await exportPdf(entropy, false, { budget });
+      const rejected = async (options) => {
+        try {
+          await exportPdf(entropy, false, options);
+          return false;
+        } catch (error) {
+          return error instanceof PdfSizeError;
+        }
+      };
+      const redactedBlocked = await rejected({ budget, losslessOnly: true });
+      const overBudgetBlocked = await rejected({ budget: 1 });
+      const native = await exportPdf(wide, false);
+      return {
+        lossless: lossless.compressed, compressed: compressed.compressed, redactedBlocked, overBudgetBlocked,
+        fallbackPdf: await compressed.blob.text(), widePdf: await native.blob.text(),
+        peakPixels: Math.max(...pixels), released: canvases.every((canvas) => canvas.width === 0),
+      };
+    });
+    assert.equal(result.lossless, false);
+    assert.equal(result.compressed, true);
+    assert.equal(result.redactedBlocked, true);
+    assert.equal(result.overBudgetBlocked, true);
+    assert.match(result.fallbackPdf, /\/Width 320 \/Height 192.*?\/DCTDecode/);
+    const tiles = [...result.widePdf.matchAll(/\/Subtype \/Image \/Width (\d+) \/Height (\d+).*?\/FlateDecode/g)];
+    assert.equal(tiles.reduce((sum, match) => sum + Number(match[1]) * Number(match[2]), 0), 4_500_000);
+    assert.ok(tiles.some((match) => Number(match[1]) === 8192));
+    assert.ok(tiles.some((match) => Number(match[1]) === 808));
+    assert.ok(result.peakPixels > 1_950_000 && result.peakPixels <= 2_000_000);
+    assert.equal(result.released, true);
+    assert.deepEqual(errors, []);
+    console.log(`PDF peak temporary canvas ${result.peakPixels} pixels (one tile, all canvas backing stores released)`);
+  } finally {
+    await browser.close();
   }
 });

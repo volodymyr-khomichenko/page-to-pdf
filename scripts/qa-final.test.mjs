@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import puppeteer from "puppeteer-core";
-import { fitOnePageImage, ONE_PAGE_PDF_LIMIT } from "../extension/pdf.js";
+import { PDF_PAGE_LIMIT, PDF_TILE_LIMIT } from "../extension/pdf.js";
 
 const ext = process.env.PAGE_TO_PDF_EXT || fileURLToPath(new URL("../extension/", import.meta.url));
 const pages = {
@@ -253,7 +253,6 @@ test("final qa: close, switch, cancel, tall pdf, delete", { timeout: 180000 }, a
       db.close();
       return { id, width, height, bytes: blob.size };
     });
-    const fitted = fitOnePageImage(tall.width, tall.height);
     const result = await browser.newPage();
     const client = await result.createCDPSession();
     await client.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: downloadDir });
@@ -290,22 +289,25 @@ test("final qa: close, switch, cancel, tall pdf, delete", { timeout: 180000 }, a
     const oneBoxes = boxes(onePdf);
     const a4Boxes = boxes(a4Pdf);
     assert.equal(oneBoxes.length, 1);
-    const widthMatch = onePdf.match(/\/Width (\d+)/);
-    const heightMatch = onePdf.match(/\/Height (\d+)/);
-    const jpegW = Number(widthMatch?.[1] || 0);
-    const jpegH = Number(heightMatch?.[1] || 0);
-    assert.equal(jpegW, fitted.width);
-    assert.equal(jpegH, fitted.height);
-    assert.ok(jpegW * jpegH <= ONE_PAGE_PDF_LIMIT.maxPixels);
+    assert.ok(Number(oneBoxes[0][1]) <= PDF_PAGE_LIMIT);
+    assert.ok(Math.abs(Number(oneBoxes[0][0]) / Number(oneBoxes[0][1]) - tall.width / tall.height) < 1e-9);
+    for (const pdf of [onePdf, a4Pdf]) {
+      const rasters = [...pdf.matchAll(/\/Subtype \/Image \/Width (\d+) \/Height (\d+).*?\/Filter \/FlateDecode/g)];
+      assert.ok(rasters.length > 1);
+      assert.equal(rasters.reduce((rows, match) => rows + Number(match[2]), 0), tall.height);
+      assert.ok(rasters.every((match) => Number(match[1]) === tall.width &&
+        Number(match[1]) * Number(match[2]) <= PDF_TILE_LIMIT.maxPixels));
+      assert.doesNotMatch(pdf, /\/DCTDecode/);
+    }
     assert.ok(a4Boxes.length > 1);
     for (const box of a4Boxes) {
       assert.equal(box[0], "595.28");
       assert.equal(box[1], "841.89");
     }
-    const scaledNote = await result.$eval("#status", (node) => node.textContent);
-    assert.match(scaledNote, /scaled down/i);
+    const scalingNote = await result.$eval("#status", (node) => node.textContent);
+    assert.equal(scalingNote, "");
     report.push(
-      `exports: png=${fs.statSync(pngFile).size}B pdf=${fs.statSync(oneFile).size}B jpeg=${jpegW}x${jpegH} (from ${tall.width}x${tall.height}) a4pages=${a4Boxes.length}`,
+      `exports: png=${fs.statSync(pngFile).size}B pdf=${fs.statSync(oneFile).size}B native=${tall.width}x${tall.height} a4pages=${a4Boxes.length}`,
     );
 
     await result.click("#delete");

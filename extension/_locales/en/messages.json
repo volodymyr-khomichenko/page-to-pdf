@@ -59,14 +59,6 @@
     "message": "Couldn't save the file",
     "description": "Save error."
   },
-  "a4Scaled": {
-    "message": "One A4 page was reduced to stay inside this browser's memory limit. The PNG is unchanged.",
-    "description": "Shown when an A4 slice, not the screenshot, had to be scaled."
-  },
-  "pdfTooBig": {
-    "message": "The page is too tall for a PDF. Download the PNG instead.",
-    "description": "PDF build failed because the image is too large."
-  },
   "shotMissing": {
     "message": "Screenshot not found. Click the extension icon again.",
     "description": "Result page opened without an id."
@@ -136,9 +128,20 @@
   "copyFailed": {
     "message": "Could not copy the image. Use Download to save the PNG instead."
   },
-  "pdfScaled": {
-    "message": "The one-page PDF was scaled down so a very tall page would not crash the browser.",
-    "description": "Shown when the single-page PDF image is reduced to a safe size."
+  "pdfPageLimited": {
+    "message": "Page fitted to the PDF size limit. Image resolution was kept."
+  },
+  "pdfA4PageLimited": {
+    "message": "Image narrowed to limit the A4 page count. Image resolution was kept."
+  },
+  "pdfCompressed": {
+    "message": "This PDF uses JPEG to fit the file size limit. Fine detail may be softer."
+  },
+  "pdfTooBig": {
+    "message": "This PDF exceeds the file size limit. Crop the image or download PNG."
+  },
+  "pdfFailed": {
+    "message": "Could not create the PDF. The screenshot is unchanged."
   },
   "capturing": {
     "message": "Capturing the page · $SLICE$ of $TOTAL$",
@@ -211,14 +214,6 @@
   "pageFallback": {
     "message": "page",
     "description": "File name when the tab has no title."
-  },
-  "noPdfPages": {
-    "message": "There are no pages for the PDF",
-    "description": "PDF writer received nothing."
-  },
-  "emptyPdfImage": {
-    "message": "The image for the PDF is empty",
-    "description": "PDF writer received an empty image."
   },
   "cropButton": {
     "message": "Crop"

@@ -1,4 +1,4 @@
-import { buildPdf, a4Layout, fitA4Slice, fitOnePageImage } from "./pdf.js";
+import { exportPdf, PdfSizeError } from "./pdf-export.js";
 import { sanitizeStoredError } from "./capture-rules.js";
 import { deleteShot, getShot } from "./idb.js";
 import { createRectangleSelection, cropImage, cropSize } from "./crop.js";
@@ -309,55 +309,19 @@ function fail(message) {
   updateControls();
 }
 
-async function jpegBytes(source, sx, sy, sw, sh, destW = sw, destH = sh) {
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(destW));
-  canvas.height = Math.max(1, Math.round(destH));
-  const ctx = canvas.getContext("2d", { alpha: false });
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
-  if (!blob) throw new Error(t("pdfTooBig"));
-  return {
-    jpeg: new Uint8Array(await blob.arrayBuffer()),
-    imgW: canvas.width,
-    imgH: canvas.height,
-  };
-}
-
-async function onePagePdf() {
-  const pageW = 595.28;
-  let pageH = (pageW * view.height) / view.width;
-  let narrow = pageW;
-  if (pageH > 14400) {
-    const fit = 14400 / pageH;
-    pageH = 14400;
-    narrow = pageW * fit;
+async function downloadPdf(a4) {
+  status.hidden = false;
+  status.textContent = "";
+  try {
+    const { blob, compressed, limited } = await exportPdf(image, a4, { losslessOnly: view.redacted });
+    status.textContent = [
+      limited ? t(a4 ? "pdfA4PageLimited" : "pdfPageLimited") : "",
+      compressed ? t("pdfCompressed") : "",
+    ].filter(Boolean).join(" ");
+    downloadBlob(blob, exportName(a4 ? "-a4.pdf" : ".pdf"));
+  } catch (error) {
+    status.textContent = t(error instanceof PdfSizeError ? "pdfTooBig" : "pdfFailed");
   }
-  const fitted = fitOnePageImage(view.width, view.height);
-  const encoded = await jpegBytes(image, 0, 0, view.width, view.height, fitted.width, fitted.height);
-  if (fitted.scaled) {
-    status.hidden = false;
-    status.textContent = t("pdfScaled");
-  }
-  return new Blob([buildPdf([{ ...encoded, pageW: narrow, pageH }])], { type: "application/pdf" });
-}
-
-async function a4Pdf() {
-  const pages = [];
-  let reduced = false;
-  for (const slice of a4Layout(view.width, view.height)) {
-    const fitted = fitA4Slice(view.width, slice.height);
-    if (fitted.scaled) reduced = true;
-    const encoded = await jpegBytes(image, 0, slice.y, view.width, slice.height, fitted.width, fitted.height);
-    pages.push({ ...encoded, pageW: slice.pageW, pageH: slice.pageH, drawH: slice.drawH });
-  }
-  if (reduced) {
-    status.hidden = false;
-    status.textContent = t("a4Scaled");
-  }
-  return new Blob([buildPdf(pages)], { type: "application/pdf" });
 }
 
 async function withBusy(button, work) {
@@ -415,15 +379,11 @@ pngButton.addEventListener("click", () => {
 });
 
 pdfButton.addEventListener("click", () => {
-  withBusy(pdfButton, async () => {
-    downloadBlob(await onePagePdf(), exportName(".pdf"));
-  });
+  withBusy(pdfButton, () => downloadPdf(false));
 });
 
 a4Button.addEventListener("click", () => {
-  withBusy(a4Button, async () => {
-    downloadBlob(await a4Pdf(), exportName("-a4.pdf"));
-  });
+  withBusy(a4Button, () => downloadPdf(true));
 });
 
 deleteButton.addEventListener("click", async () => {
