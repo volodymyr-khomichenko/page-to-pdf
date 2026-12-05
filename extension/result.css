@@ -54,7 +54,7 @@ body {
   position: relative;
   justify-content: flex-end;
 }
-.group.group-management { padding-inline-end: 0; }
+.group.group-management { padding-inline-end: 0; gap: 6px; }
 
 .actions {
   gap: 6px;
@@ -200,16 +200,100 @@ details[open] summary::after { transform: translateY(2px) rotate(225deg); }
 
 main { padding: 12px clamp(8px, 1.5vw, 24px) 32px; }
 
+.shot-frame {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  border: 1px solid var(--line);
+}
+
+.shot-frame:has(#shot[hidden]) { display: none; }
+
 #shot {
   display: block;
   max-width: 100%;
   height: auto;
-  margin: 0 auto;
-  background: var(--paper);
-  border: 1px solid var(--line);
 }
 
-#shot[hidden] { display: none; }
+[hidden] { display: none !important; }
+
+.cropping .top { position: static; }
+
+#crop-bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  padding: 8px clamp(12px, 1.5vw, 32px);
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  font-size: 12px;
+}
+
+.crop-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  color: var(--muted);
+}
+
+#crop-dimensions { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+#crop-surface {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.crop-mask {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: rgb(17 24 39 / 30%);
+  clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0,
+    var(--left) var(--top), var(--right) var(--top), var(--right) var(--bottom),
+    var(--left) var(--bottom), var(--left) var(--top), 0 0);
+}
+
+.crop-handles {
+  position: absolute;
+  inset: var(--top) calc(100% - var(--right)) calc(100% - var(--bottom)) var(--left);
+  box-shadow: inset 0 0 0 1px var(--stamp);
+  pointer-events: none;
+}
+
+.crop-handles button {
+  position: absolute;
+  width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+}
+
+.crop-handles button::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--stamp);
+  border-radius: 3px;
+  background: var(--paper);
+}
+
+[data-corner="nw"] { top: 0; left: 0; transform: translate(-25%, -25%); cursor: nwse-resize; }
+[data-corner="ne"] { top: 0; right: 0; transform: translate(25%, -25%); cursor: nesw-resize; }
+[data-corner="sw"] { bottom: 0; left: 0; transform: translate(-25%, 25%); cursor: nesw-resize; }
+[data-corner="se"] { bottom: 0; right: 0; transform: translate(25%, 25%); cursor: nwse-resize; }
+.crop-handles button:focus-visible { z-index: 1; }
 
 .error {
   max-width: 560px;
@@ -222,11 +306,7 @@ main { padding: 12px clamp(8px, 1.5vw, 24px) 32px; }
 .error h1 { margin: 0 0 8px; font-size: 22px; }
 .error p { margin: 0; color: var(--muted); line-height: 1.5; }
 
-@media (max-width: 1050px) {
-  .toolbar { grid-template-columns: max-content minmax(max-content, 1fr) max-content; }
-}
-
-@media (max-width: 980px) {
+@media (max-width: 1100px) {
   .toolbar { grid-template-columns: 1fr 1fr; gap: 10px; }
   .group { flex-wrap: wrap; }
   .actions { flex: 0 1 auto; flex-wrap: wrap; }
@@ -254,4 +334,6 @@ main { padding: 12px clamp(8px, 1.5vw, 24px) 32px; }
 @media (forced-colors: active) {
   button, summary { border-color: ButtonText; }
   :focus-visible { outline-color: Highlight; }
+  .crop-handles { outline: 1px solid Highlight; }
+  .crop-handles button::before { border-color: ButtonText; }
 }

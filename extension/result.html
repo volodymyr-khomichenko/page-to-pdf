@@ -42,6 +42,13 @@
         </section>
         <div class="group group-management" role="group" aria-labelledby="management-label">
           <span id="management-label" hidden data-i18n="screenshotManagement">Screenshot management</span>
+          <button id="crop" type="button" disabled aria-controls="crop-bar" aria-expanded="false">
+            <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 1.75v10.5h10.25M1.75 4h10.5v10.25"/>
+            </svg>
+            <span data-i18n="cropButton">Crop</span>
+          </button>
+          <button id="crop-reset" class="quiet" type="button" hidden disabled data-i18n="cropReset">Reset crop</button>
           <details class="privacy">
             <summary class="quiet" data-i18n="privacy">Privacy</summary>
             <div class="privacy-panel">
@@ -61,9 +68,31 @@
         <p id="status" class="status" role="status" data-i18n="opening">Opening the screenshot…</p>
       </div>
     </header>
+    <section id="crop-bar" aria-labelledby="crop-help" hidden>
+      <div class="crop-info">
+        <span id="crop-help" data-i18n="cropHelp">Drag to select. Use arrows on a handle to adjust.</span>
+        <output id="crop-dimensions" aria-live="polite"></output>
+        <p id="crop-status" class="status" role="status"></p>
+      </div>
+      <div class="actions">
+        <button id="crop-apply" type="button" data-i18n="cropApply">Apply</button>
+        <button id="crop-cancel" type="button" class="quiet" data-i18n="cropCancel">Cancel</button>
+      </div>
+    </section>
     <main>
       <p id="capture-path" hidden data-capture-path=""></p>
-      <img id="shot" alt="Full page screenshot" hidden />
+      <div class="shot-frame">
+        <img id="shot" alt="Full page screenshot" hidden draggable="false" />
+        <div id="crop-surface" hidden>
+          <div class="crop-mask" aria-hidden="true"></div>
+          <div class="crop-handles" role="group" aria-describedby="crop-help crop-dimensions">
+            <button type="button" data-corner="nw" data-crop-label="cropTopLeft"></button>
+            <button type="button" data-corner="ne" data-crop-label="cropTopRight"></button>
+            <button type="button" data-corner="sw" data-crop-label="cropBottomLeft"></button>
+            <button type="button" data-corner="se" data-crop-label="cropBottomRight"></button>
+          </div>
+        </div>
+      </div>
     </main>
     <script type="module" src="result.js"></script>
   </body>

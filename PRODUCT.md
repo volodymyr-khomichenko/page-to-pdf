@@ -13,7 +13,7 @@ Analysts, researchers, marketers, support and operations teams, and other freque
 ## Core journey
 
 1. Open a page you can already access in Chrome and start a full-page capture.
-2. Review the screenshot in the result tab. The title and dimensions help identify it, and capture warnings flag known limits.
+2. Review the screenshot in the result tab. The title and dimensions help identify it, and capture warnings flag known limits. Use **Crop** to remove irrelevant areas before sharing. **Reset crop** restores the original capture.
 3. Choose **Copy** in the PNG group to place the image on the clipboard at the available capture resolution. Paste it into the AI chat you choose. If clipboard access fails, download the PNG and attach it yourself.
 4. Use a single-page PDF or A4 PDF when the recipient prefers a document. Use **Delete** to remove the screenshot stored by the extension.
 
@@ -29,16 +29,16 @@ Analysts, researchers, marketers, support and operations teams, and other freque
 
 - Full-page visual capture of the active tab, including supported nested scrollers. Keep fixed bottom overlays from obscuring content and keep in-flow sticky footers at their natural position.
 - A compact result view with a screenshot preview, title and dimensions, two export groups, and local privacy and deletion controls. Support English and Ukrainian, keyboard navigation, and narrow windows.
-- Copy PNG as the primary handoff. Retain original PNG download, single-page PDF, and multi-page A4 PDF.
+- Copy PNG as the primary handoff. PNG download, single-page PDF, and multi-page A4 PDF all use the current preview.
+- An optional, local rectangular crop keeps the selected source pixels. The original stays intact and the crop lasts for the current result tab session.
 - Keep up to five successful screenshots in local browser storage. A new successful capture beyond that limit replaces the oldest. A failed capture stores a separate error code. Deleting a stored screenshot leaves any clipboard copy or downloaded file intact.
 
 ## Upcoming development tasks
 
-These are follow-up tasks outside Development Task 01.
+These are follow-up tasks outside Development Task 02.
 
 | Task | Outcome |
 | --- | --- |
-| Crop | Remove irrelevant areas before sharing. |
 | Redact | Permanently conceal selected sensitive information in exported content. |
 | Zoom & Fit | Check screenshot readability quickly at useful scales. |
 | AI-friendly PDF | Improve readability and page splitting where practical. |

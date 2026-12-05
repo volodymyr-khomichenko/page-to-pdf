@@ -219,5 +219,63 @@
   "emptyPdfImage": {
     "message": "The image for the PDF is empty",
     "description": "PDF writer received an empty image."
+  },
+  "cropButton": {
+    "message": "Crop"
+  },
+  "cropReset": {
+    "message": "Reset crop"
+  },
+  "cropHelp": {
+    "message": "Drag to select. Use arrows on a handle to adjust (Shift: 100 px)."
+  },
+  "cropApply": {
+    "message": "Apply"
+  },
+  "cropCancel": {
+    "message": "Cancel"
+  },
+  "cropDimensions": {
+    "message": "$WIDTH$ × $HEIGHT$ px",
+    "placeholders": {
+      "width": {
+        "content": "$1",
+        "example": "640"
+      },
+      "height": {
+        "content": "$2",
+        "example": "480"
+      }
+    }
+  },
+  "cropEmpty": {
+    "message": "Select an area."
+  },
+  "cropTopLeft": {
+    "message": "Resize top left"
+  },
+  "cropTopRight": {
+    "message": "Resize top right"
+  },
+  "cropBottomLeft": {
+    "message": "Resize bottom left"
+  },
+  "cropBottomRight": {
+    "message": "Resize bottom right"
+  },
+  "cropApplied": {
+    "message": "Crop applied."
+  },
+  "cropRestored": {
+    "message": "Original screenshot restored."
+  },
+  "cropFailed": {
+    "message": "Could not crop the image. Try a smaller area or cancel."
+  },
+  "cropRestoreFailed": {
+    "message": "Could not restore the original. The current crop is still available."
+  },
+  "cropSession": {
+    "message": "Crop applies in this tab"
   }
 }

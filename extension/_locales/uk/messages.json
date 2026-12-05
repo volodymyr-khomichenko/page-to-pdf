@@ -219,5 +219,63 @@
   "emptyPdfImage": {
     "message": "Порожнє зображення для PDF",
     "description": "Порожнє зображення для PDF."
+  },
+  "cropButton": {
+    "message": "Обрізати"
+  },
+  "cropReset": {
+    "message": "Скинути обрізання"
+  },
+  "cropHelp": {
+    "message": "Виділіть область. Рухайте маркер стрілками (Shift: 100 пкс)."
+  },
+  "cropApply": {
+    "message": "Застосувати"
+  },
+  "cropCancel": {
+    "message": "Скасувати"
+  },
+  "cropDimensions": {
+    "message": "$WIDTH$ × $HEIGHT$ пкс",
+    "placeholders": {
+      "width": {
+        "content": "$1",
+        "example": "640"
+      },
+      "height": {
+        "content": "$2",
+        "example": "480"
+      }
+    }
+  },
+  "cropEmpty": {
+    "message": "Виділіть область."
+  },
+  "cropTopLeft": {
+    "message": "Змінити верхній лівий кут"
+  },
+  "cropTopRight": {
+    "message": "Змінити верхній правий кут"
+  },
+  "cropBottomLeft": {
+    "message": "Змінити нижній лівий кут"
+  },
+  "cropBottomRight": {
+    "message": "Змінити нижній правий кут"
+  },
+  "cropApplied": {
+    "message": "Знімок обрізано."
+  },
+  "cropRestored": {
+    "message": "Оригінальний знімок відновлено."
+  },
+  "cropFailed": {
+    "message": "Не вдалося обрізати зображення. Виділіть меншу область або скасуйте дію."
+  },
+  "cropRestoreFailed": {
+    "message": "Не вдалося відновити оригінал. Обрізаний знімок і далі доступний."
+  },
+  "cropSession": {
+    "message": "Обрізання діє в цій вкладці"
   }
 }

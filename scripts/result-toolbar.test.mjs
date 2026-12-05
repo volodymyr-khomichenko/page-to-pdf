@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -18,7 +19,7 @@ function findChrome() {
     "/opt/pw-browsers/chromium-1248/chrome-linux64/chrome"].find((file) => file && fs.existsSync(file));
 }
 
-async function openResult(executablePath, ext, lang, source) {
+async function openResult(executablePath, ext, lang, source, { dpr = 1, cards = 10 } = {}) {
   const browser = await puppeteer.launch({
     executablePath,
     headless: false,
@@ -35,19 +36,19 @@ async function openResult(executablePath, ext, lang, source) {
     const origin = `chrome-extension://${id}`;
     const page = await browser.newPage();
     if (!source) {
-      await page.setViewport({ width: 1440, height: 900 });
+      await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: dpr });
       await page.setContent(previewFixture);
-      await page.evaluate(async () => {
+      await page.evaluate(async (cards) => {
         document.body.dataset.mode = "clean";
         const main = document.querySelector("main");
-        for (let n = 7; n <= 10; n += 1) {
+        for (let n = 7; n <= cards; n += 1) {
           const card = main.querySelector("article").cloneNode(true);
           card.querySelector("h2").textContent = `Gift ${n}`;
           main.append(card);
         }
         await document.fonts.ready;
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      });
+      }, cards);
       source = Buffer.from(await page.screenshot({ fullPage: true }));
     }
     page.on("pageerror", (error) => errors.push(error.message));
@@ -92,7 +93,7 @@ async function snapshot(page, width, filename) {
 async function assertLayout(page, width) {
   const layout = await page.evaluate(() => {
     const toolbar = document.querySelector(".toolbar");
-    const controls = ["pdf", "a4", "png", "copy", "delete"]
+    const controls = ["pdf", "a4", "png", "copy", "delete", "crop"]
       .map((id) => document.getElementById(id))
       .concat(document.querySelector("summary"));
     const rects = controls.map((element) => element.getBoundingClientRect());
@@ -158,7 +159,7 @@ test("result toolbar separates exports and keeps copy, privacy and deletion loca
 
     await snapshot(page, 390);
     await page.keyboard.press("Tab");
-    for (const id of ["pdf", "a4", "png", "copy", ""]) {
+    for (const id of ["pdf", "a4", "png", "copy", "crop", ""]) {
       assert.deepEqual(await page.evaluate(() => [document.activeElement.id, document.activeElement.matches(":focus-visible")]),
         [id, true]);
       if (id) await page.keyboard.press("Tab");
@@ -280,9 +281,313 @@ test("result toolbar separates exports and keeps copy, privacy and deletion loca
     await uk.page.click("summary");
     assert.match(await uk.page.$eval(".privacy-panel p", (node) => node.textContent), /до п’яти/);
     await snapshot(uk.page, 390, "toolbar-privacy-390-uk.png");
+    await uk.page.click("summary");
+    assert.equal(await uk.page.$eval("#crop", (node) => node.textContent.trim()), "Обрізати");
+    await uk.page.click("#crop");
+    assert.equal(await uk.page.$eval("#crop-apply", (node) => node.textContent), "Застосувати");
+    assert.equal(await uk.page.$eval("#crop-cancel", (node) => node.textContent), "Скасувати");
+    assert.match(await uk.page.$eval("#crop-dimensions", (node) => node.textContent), /пкс$/);
+    await uk.page.click("#crop-cancel");
     assert.deepEqual(uk.errors, []);
     assert.deepEqual(uk.externalRequests, []);
   } finally {
     await uk.browser.close();
+  }
+});
+
+const cropEvidence = process.env.PAGE_TO_PDF_CROP_EVIDENCE;
+
+async function cropScreenshot(page, name) {
+  if (!cropEvidence) return;
+  fs.mkdirSync(cropEvidence, { recursive: true });
+  await page.screenshot({ path: path.join(cropEvidence, `crop-${name}.png`) });
+}
+
+async function visibleImage(page) {
+  return page.$eval("#shot", (image) => {
+    const { left, top, width, height } = image.getBoundingClientRect();
+    return { left, top, width, height, nativeWidth: image.naturalWidth, nativeHeight: image.naturalHeight, src: image.src };
+  });
+}
+
+async function dragImage(page, left, top, right, bottom) {
+  const image = await visibleImage(page);
+  const x = (value) => image.left + value * image.width / image.nativeWidth;
+  const y = (value) => image.top + value * image.height / image.nativeHeight;
+  await page.mouse.move(x(left), y(top));
+  await page.mouse.down();
+  await page.mouse.move(x(right), y(bottom), { steps: 4 });
+  await page.mouse.up();
+}
+
+async function assertExportsLocked(page, locked) {
+  assert.deepEqual(await page.$$eval("#png, #copy, #pdf, #a4", (buttons) => buttons.map((button) => button.disabled)),
+    Array(4).fill(locked));
+}
+
+async function enterCrop(page) {
+  await page.focus("#crop");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("#crop-bar:not([hidden])");
+}
+
+async function imagePixels(page, spec) {
+  return page.evaluate(async ({ image, type = "image/png", rectangle, clipboard }) => {
+    let blob;
+    if (clipboard) {
+      const [item] = await navigator.clipboard.read();
+      blob = await item.getType("image/png");
+    } else if (image) {
+      blob = new Blob([Uint8Array.fromBase64(image)], { type });
+    } else {
+      blob = await (await fetch(document.querySelector("#shot").src)).blob();
+    }
+    const bitmap = await (rectangle ? createImageBitmap(blob, ...rectangle) : createImageBitmap(blob));
+    try {
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bitmap, 0, 0);
+      const { width, height } = bitmap;
+      const { data } = ctx.getImageData(0, 0, width, height);
+      const digest = await crypto.subtle.digest("SHA-256", data);
+      const samples = [0.15, 0.45, 0.8].map((fraction) => {
+        const start = (Math.floor(height * fraction) * width + Math.floor(width / 2)) * 4;
+        return Array.from(data.subarray(start, start + 3));
+      });
+      return { width, height, digest: new Uint8Array(digest).toBase64(), samples };
+    } finally {
+      bitmap.close();
+    }
+  }, spec);
+}
+
+async function readDownload(page, downloads, button, filename) {
+  const file = path.join(downloads, filename);
+  await page.waitForSelector(`${button}:not(:disabled)`);
+  await page.click(button);
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (fs.existsSync(file)) return fs.readFileSync(file);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`Missing crop export: ${filename}`);
+}
+
+test("crop exports the exact selected pixels and protects the original", { timeout: 90000 }, async (t) => {
+  const executablePath = findChrome();
+  if (!executablePath) {
+    if (process.env.REQUIRE_BROWSER === "1") assert.fail("Chrome is required for the crop regression");
+    return t.skip("No Chrome or Chromium found");
+  }
+  const downloads = fs.mkdtempSync(path.join(os.tmpdir(), "ptp-crop-"));
+  const { browser, page, origin, source, errors, externalRequests } =
+    await openResult(executablePath, extension, "en-US", undefined, { dpr: 2 });
+  try {
+    await page.setViewport({ width: 1440, height: 1100, deviceScaleFactor: 2 });
+    await page.bringToFront();
+    await browser.defaultBrowserContext().overridePermissions(origin, ["clipboard-read", "clipboard-write"]);
+    await browser.defaultBrowserContext().setDownloadBehavior({ policy: "allow", downloadPath: downloads });
+    await page.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      await chrome.tabs.setZoom(tab.id, 1.25);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    const original = await visibleImage(page);
+    const encodedOriginal = source.toString("base64");
+    assert.ok(original.nativeWidth >= 2800 && original.width < original.nativeWidth / 2, "expected a scaled HiDPI fixture");
+    assert.equal(await page.$("#crop-reset:not([hidden])"), null);
+
+    await enterCrop(page);
+    await assertExportsLocked(page, true);
+    assert.equal(await page.$eval("#crop-dimensions", (node) => node.textContent),
+      `${original.nativeWidth} × ${original.nativeHeight} px`);
+    await page.click("#crop-apply");
+    assert.equal((await visibleImage(page)).src, original.src, "full selection should reuse the original");
+    assert.equal(await page.$("#crop-reset:not([hidden])"), null);
+
+    await enterCrop(page);
+    const current = await visibleImage(page);
+    await page.mouse.click(current.left + 50, current.top + 50);
+    assert.equal(await page.$eval("#crop-apply", (node) => node.disabled), true);
+    assert.equal(await page.$eval("#crop-dimensions", (node) => node.textContent), "Select an area.");
+    await assertExportsLocked(page, true);
+    await page.keyboard.press("Escape");
+    assert.equal((await visibleImage(page)).src, original.src);
+
+    await enterCrop(page);
+    await dragImage(page, 780, 425, 1480, 1605);
+    const selected = await page.$eval("#crop-surface", (element) => {
+      const img = document.querySelector("#shot");
+      const edge = (property, length) => Math.round(parseFloat(element.style.getPropertyValue(property)) * length / 100);
+      return [edge("--left", img.naturalWidth), edge("--top", img.naturalHeight),
+        edge("--right", img.naturalWidth), edge("--bottom", img.naturalHeight)];
+    });
+    assert.ok(selected.every((value, i) => Math.abs(value - [780, 425, 1480, 1605][i]) <= 2),
+      `incorrect scaled selection: ${selected}`);
+
+    const handle = '[data-corner="se"]';
+    const box = await (await page.$(handle)).boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 12, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.up();
+    const movedRight = await page.$eval("#crop-surface", (element) =>
+      Math.round(parseFloat(element.style.getPropertyValue("--right")) * document.querySelector("#shot").naturalWidth / 100));
+    assert.ok(movedRight > selected[2], "pointer handle extends the crop");
+    await page.focus(handle);
+    assert.equal(await page.$eval(handle, (element) => element === document.activeElement), true);
+    await page.keyboard.press("ArrowDown");
+    selected[2] = movedRight;
+    selected[3] += 1;
+    const [left, top, right, bottom] = selected;
+    const width = right - left;
+    const height = bottom - top;
+    assert.equal(await page.$eval("#crop-dimensions", (node) => node.textContent), `${width} × ${height} px`);
+    await cropScreenshot(page, "selection");
+
+    const expected = await imagePixels(page, { image: encodedOriginal, rectangle: [left, top, width, height] });
+    await page.click("#crop-apply");
+    await waitForStatus(page, "Crop applied");
+    assert.deepEqual(await imagePixels(page, {}), expected);
+    const storedHash = await page.evaluate(async () => {
+      const { getShot } = await import(chrome.runtime.getURL("idb.js"));
+      const id = new URLSearchParams(location.search).get("id");
+      const { blob } = await getShot(id);
+      const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+      return new Uint8Array(digest).toBase64();
+    });
+    assert.equal(storedHash, createHash("sha256").update(source).digest("base64"), "crop modified the stored original");
+    assert.match(await page.$eval("#meta", (node) => node.textContent), new RegExp(`${width} × ${height}`));
+    await cropScreenshot(page, "applied");
+    const applied = await visibleImage(page);
+
+    await page.click("#copy");
+    await waitForStatus(page, "Image copied");
+    assert.deepEqual(await imagePixels(page, { clipboard: true }), expected);
+    assert.deepEqual(fs.readdirSync(downloads), []);
+    const png = await readDownload(page, downloads, "#png", "Redemption history.png");
+    assert.deepEqual(await imagePixels(page, { image: png.toString("base64") }), expected);
+
+    const pdf = await readDownload(page, downloads, "#pdf", "Redemption history.pdf");
+    const a4 = await readDownload(page, downloads, "#a4", "Redemption history-a4.pdf");
+    const sliceHeight = Math.floor(width * 841.89 / 595.28);
+    for (const [file, heights] of [[pdf, [height]], [a4, [sliceHeight, height - sliceHeight]]]) {
+      const images = [...file.toString("latin1").matchAll(/\/Subtype \/Image \/Width (\d+) \/Height (\d+).*?\/Length (\d+) >>\nstream\n/g)];
+      assert.deepEqual(images.map((match) => [Number(match[1]), Number(match[2])]), heights.map((h) => [width, h]));
+      let offset = 0;
+      for (const [index, match] of images.entries()) {
+        const start = match.index + match[0].length;
+        const jpeg = file.subarray(start, start + Number(match[3])).toString("base64");
+        const pagePixels = await imagePixels(page, { image: jpeg, type: "image/jpeg" });
+        const sourcePixels = await imagePixels(page, { image: encodedOriginal, rectangle: [left, top + offset, width, heights[index]] });
+        assert.ok(pagePixels.samples.flat().every((value, i) => Math.abs(value - sourcePixels.samples.flat()[i]) <= 16),
+          JSON.stringify({ source: sourcePixels.samples, pdf: pagePixels.samples }));
+        offset += heights[index];
+      }
+    }
+
+    await enterCrop(page);
+    await dragImage(page, 50, 50, 180, 200);
+    await page.click("#crop-cancel");
+    assert.equal((await visibleImage(page)).src, applied.src);
+    await assertExportsLocked(page, false);
+
+    await enterCrop(page);
+    await dragImage(page, 50, 50, 51, 51);
+    assert.equal(await page.$eval("#crop-dimensions", (node) => node.textContent), "1 × 1 px");
+    await page.click("#crop-apply");
+    await waitForStatus(page, "Crop applied");
+    assert.deepEqual(await imagePixels(page, {}), await imagePixels(page, {
+      image: encodedOriginal, rectangle: [left + 50, top + 50, 1, 1],
+    }));
+
+    await page.click("#crop-reset");
+    await waitForStatus(page, "Original screenshot restored");
+    await assertExportsLocked(page, false);
+    assert.deepEqual(await imagePixels(page, {}), await imagePixels(page, { image: encodedOriginal }));
+    await cropScreenshot(page, "restored");
+
+    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
+    await enterCrop(page);
+    const small = await visibleImage(page);
+    await dragImage(page, 450, 200, 2400, 1600);
+    await cropScreenshot(page, "narrow");
+    assert.ok(small.width < small.nativeWidth);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await page.evaluate(() => {
+      const original = OffscreenCanvas.prototype.convertToBlob;
+      OffscreenCanvas.prototype.convertToBlob = async function (...args) {
+        OffscreenCanvas.prototype.convertToBlob = original;
+        throw new Error("Simulated encoder failure");
+      };
+    });
+    await page.click("#crop-apply");
+    await page.waitForFunction(() => document.querySelector("#crop-status").textContent.includes("Could not crop"));
+    await assertExportsLocked(page, true);
+    await page.keyboard.press("Escape");
+    await assertExportsLocked(page, false);
+    assert.deepEqual(await imagePixels(page, {}), await imagePixels(page, { image: encodedOriginal }));
+    assert.deepEqual(errors, []);
+    assert.deepEqual(externalRequests, []);
+    console.log(`CROP exact PNG and clipboard, single/A4 image samples, 1px repeated crop, reset, error recovery. HiDPI ${original.nativeWidth} × ${original.nativeHeight}.`);
+  } finally {
+    await browser.close();
+    fs.rmSync(downloads, { recursive: true, force: true });
+  }
+});
+
+test("long crop keeps the controls reachable and PNG canvas allocations bounded", { timeout: 90000 }, async (t) => {
+  const executablePath = findChrome();
+  if (!executablePath) {
+    if (process.env.REQUIRE_BROWSER === "1") assert.fail("Chrome is required for the long crop regression");
+    return t.skip("No Chrome or Chromium found");
+  }
+  const { browser, page, errors, source } = await openResult(executablePath, extension, "en-US", undefined, { cards: 35 });
+  try {
+    await page.setViewport({ width: 1280, height: 850 });
+    await page.click("#crop");
+    const img = await visibleImage(page);
+    const x = img.left + 100;
+    await page.mouse.move(x, img.top + 120);
+    await page.mouse.down();
+    await page.mouse.move(x + 120, 600);
+    await page.mouse.wheel({ deltaY: 1500 });
+    await page.waitForFunction(() => scrollY > 1000);
+    await page.mouse.up();
+    const height = Number((await page.$eval("#crop-dimensions", (node) => node.textContent)).match(/× (\d+)/)?.[1]);
+    assert.ok(height > 1500, "selection didn't follow scrolling");
+    assert.equal(await page.$eval("#crop-bar", (bar) => Math.round(bar.getBoundingClientRect().top)), 0);
+    await page.click("#crop-cancel");
+    await page.evaluate(() => window.scrollTo(0, 0));
+
+    await page.click("#crop");
+    await page.focus('[data-corner="nw"]');
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowUp");
+    assert.equal(await page.$eval("#crop-dimensions", (node) => node.textContent),
+      `${img.nativeWidth} × ${img.nativeHeight} px`, "resize must stay within the image");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
+    await page.evaluate(() => {
+      window.allocatedBands = [];
+      window.OffscreenCanvas = new Proxy(OffscreenCanvas, {
+        construct(target, args) {
+          window.allocatedBands.push(args);
+          return Reflect.construct(target, args);
+        },
+      });
+    });
+    await page.click("#crop-apply");
+    await waitForStatus(page, "Crop applied");
+    const bands = await page.evaluate(() => window.allocatedBands);
+    assert.ok(bands.length >= 2 && bands.every(([width, rows]) => width * rows <= 8_000_000), JSON.stringify(bands));
+    const preview = await visibleImage(page);
+    assert.deepEqual([preview.nativeWidth, preview.nativeHeight], [img.nativeWidth - 1, img.nativeHeight - 1]);
+    const seam = bands[0][1] - 2;
+    assert.deepEqual(await imagePixels(page, { rectangle: [140, seam, 12, 8] }),
+      await imagePixels(page, { image: source.toString("base64"), rectangle: [141, seam + 1, 12, 8] }));
+    assert.deepEqual(errors, []);
+    console.log(`CROP long ${preview.nativeWidth} × ${preview.nativeHeight}; ${bands.length} bands, largest ${Math.max(...bands.map(([w, h]) => w * h))} pixels.`);
+  } finally {
+    await browser.close();
   }
 });

@@ -1,21 +1,32 @@
 import { buildPdf, a4Layout, fitA4Slice, fitOnePageImage } from "./pdf.js";
 import { sanitizeStoredError } from "./capture-rules.js";
 import { deleteShot, getShot } from "./idb.js";
+import { createCropSelection, cropImage } from "./crop.js";
 
 const status = document.querySelector("#status");
 const meta = document.querySelector("#meta");
 const storageNote = document.querySelector("#storage-note");
-const image = document.querySelector("#shot");
+let image = document.querySelector("#shot");
 const pngButton = document.querySelector("#png");
 const copyButton = document.querySelector("#copy");
 const pdfButton = document.querySelector("#pdf");
 const a4Button = document.querySelector("#a4");
 const deleteButton = document.querySelector("#delete");
-const controls = [pngButton, copyButton, pdfButton, a4Button, deleteButton];
+const exports = [pngButton, copyButton, pdfButton, a4Button];
+const cropButton = document.querySelector("#crop");
+const cropReset = document.querySelector("#crop-reset");
+const cropApply = document.querySelector("#crop-apply");
+const cropCancel = document.querySelector("#crop-cancel");
+const cropBar = document.querySelector("#crop-bar");
+const cropSurface = document.querySelector("#crop-surface");
+const cropDimensions = document.querySelector("#crop-dimensions");
+const cropStatus = document.querySelector("#crop-status");
 
 const id = new URLSearchParams(location.search).get("id");
 let shot = null;
-let bitmap = null;
+let view = null;
+let busy = false;
+let cropping = false;
 let copying = false;
 
 function t(key, substitutions) {
@@ -28,6 +39,128 @@ for (const node of document.querySelectorAll("[data-i18n]")) {
   node.textContent = t(node.dataset.i18n);
 }
 image.alt = t("shotAlt");
+for (const handle of cropSurface.querySelectorAll("[data-crop-label]")) {
+  handle.setAttribute("aria-label", t(handle.dataset.cropLabel));
+}
+
+const selection = createCropSelection(cropSurface, cropBar, ({ width, height }) => {
+  cropDimensions.textContent = width && height ? t("cropDimensions", [String(width), String(height)]) : t("cropEmpty");
+  updateControls();
+});
+
+function updateControls() {
+  const locked = !view || busy || cropping;
+  for (const button of exports) button.disabled = locked || (copying && button !== copyButton);
+  cropButton.disabled = cropReset.disabled = deleteButton.disabled = locked || copying;
+  cropReset.hidden = !view?.cropped || cropping;
+  cropCancel.disabled = busy;
+  cropSurface.inert = busy;
+  const rect = selection.rect;
+  cropApply.disabled = busy || !rect || rect.left === rect.right || rect.top === rect.bottom;
+}
+
+function updateMeta() {
+  const notes = [`${view.width} × ${view.height}`];
+  if (shot.scaled) notes.push(t("scaledEdge"));
+  if (shot.truncated) notes.push(t("truncatedNote"));
+  if (shot.incomplete) notes.push(t("incompleteNote"));
+  meta.textContent = `${shot.title} · ${notes.join(" · ")}`;
+}
+
+async function showPreview(blob, cropped = false) {
+  const url = URL.createObjectURL(blob);
+  const next = new Image();
+  next.id = image.id;
+  next.alt = image.alt;
+  next.draggable = false;
+  next.src = url;
+  try {
+    await next.decode();
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
+  const previous = view;
+  view = { blob, url, cropped, width: next.naturalWidth, height: next.naturalHeight };
+  image.replaceWith(next);
+  image.removeAttribute("src");
+  image = next;
+  if (previous) URL.revokeObjectURL(previous.url);
+  storageNote.textContent = t(cropped ? "cropSession" : "localStorageNote");
+  updateMeta();
+}
+
+cropButton.addEventListener("click", () => {
+  if (cropButton.disabled) return;
+  cropping = true;
+  status.textContent = "";
+  cropBar.hidden = false;
+  cropStatus.textContent = "";
+  document.body.classList.add("cropping");
+  cropButton.setAttribute("aria-expanded", "true");
+  selection.start(image);
+  cropApply.focus({ preventScroll: true });
+});
+
+function finishCrop() {
+  selection.stop();
+  cropping = false;
+  cropBar.hidden = true;
+  document.body.classList.remove("cropping");
+  cropButton.setAttribute("aria-expanded", "false");
+  updateControls();
+  cropButton.focus({ preventScroll: true });
+}
+
+function cancelCrop() {
+  if (cropping && !busy) finishCrop();
+}
+
+cropCancel.addEventListener("click", cancelCrop);
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !cropping || busy || event.defaultPrevented) return;
+  event.preventDefault();
+  cancelCrop();
+});
+
+cropApply.addEventListener("click", async () => {
+  if (cropApply.disabled || !cropping) return;
+  const rect = selection.rect;
+  if (rect.left === 0 && rect.top === 0 && rect.right === view.width && rect.bottom === view.height) {
+    finishCrop();
+    return;
+  }
+
+  busy = true;
+  cropStatus.textContent = t("preparing");
+  updateControls();
+  try {
+    await showPreview(await cropImage(image, rect), true);
+    busy = false;
+    finishCrop();
+    window.scrollTo(0, 0);
+    status.textContent = t("cropApplied");
+  } catch {
+    busy = false;
+    cropStatus.textContent = t("cropFailed");
+    updateControls();
+    cropApply.focus({ preventScroll: true });
+  }
+});
+
+cropReset.addEventListener("click", async () => {
+  if (cropReset.disabled) return;
+  await withBusy(cropReset, async () => {
+    try {
+      await showPreview(shot.blob);
+      window.scrollTo(0, 0);
+      status.textContent = t("cropRestored");
+    } catch {
+      status.textContent = t("cropRestoreFailed");
+    }
+  });
+  if (cropReset.hidden) cropButton.focus({ preventScroll: true });
+});
 
 const privacy = document.querySelector(".privacy");
 privacy.addEventListener("keydown", (event) => {
@@ -54,7 +187,7 @@ function fail(message) {
   box.innerHTML = `<h1>${t("failedTitle")}</h1><p></p>`;
   box.querySelector("p").textContent = message;
   document.querySelector("main").append(box);
-  for (const button of controls) button.disabled = true;
+  updateControls();
 }
 
 async function jpegBytes(source, sx, sy, sw, sh, destW = sw, destH = sh) {
@@ -76,15 +209,15 @@ async function jpegBytes(source, sx, sy, sw, sh, destW = sw, destH = sh) {
 
 async function onePagePdf() {
   const pageW = 595.28;
-  let pageH = (pageW * bitmap.height) / bitmap.width;
+  let pageH = (pageW * view.height) / view.width;
   let narrow = pageW;
   if (pageH > 14400) {
     const fit = 14400 / pageH;
     pageH = 14400;
     narrow = pageW * fit;
   }
-  const fitted = fitOnePageImage(bitmap.width, bitmap.height);
-  const encoded = await jpegBytes(bitmap, 0, 0, bitmap.width, bitmap.height, fitted.width, fitted.height);
+  const fitted = fitOnePageImage(view.width, view.height);
+  const encoded = await jpegBytes(image, 0, 0, view.width, view.height, fitted.width, fitted.height);
   if (fitted.scaled) {
     status.hidden = false;
     status.textContent = t("pdfScaled");
@@ -95,10 +228,10 @@ async function onePagePdf() {
 async function a4Pdf() {
   const pages = [];
   let reduced = false;
-  for (const slice of a4Layout(bitmap.width, bitmap.height)) {
-    const fitted = fitA4Slice(bitmap.width, slice.height);
+  for (const slice of a4Layout(view.width, view.height)) {
+    const fitted = fitA4Slice(view.width, slice.height);
     if (fitted.scaled) reduced = true;
-    const encoded = await jpegBytes(bitmap, 0, slice.y, bitmap.width, slice.height, fitted.width, fitted.height);
+    const encoded = await jpegBytes(image, 0, slice.y, view.width, slice.height, fitted.width, fitted.height);
     pages.push({ ...encoded, pageW: slice.pageW, pageH: slice.pageH, drawH: slice.drawH });
   }
   if (reduced) {
@@ -109,9 +242,11 @@ async function a4Pdf() {
 }
 
 async function withBusy(button, work) {
+  if (button.disabled || !view) return;
   const label = button.querySelector(".label") || button;
   const previous = label.textContent;
-  for (const node of controls) node.disabled = true;
+  busy = true;
+  updateControls();
   label.textContent = t("preparing");
   try {
     await work();
@@ -120,7 +255,8 @@ async function withBusy(button, work) {
     status.textContent = error?.message || t("saveFailed");
   } finally {
     label.textContent = previous;
-    if (shot) for (const node of controls) node.disabled = false;
+    busy = false;
+    updateControls();
   }
 }
 
@@ -137,23 +273,25 @@ function pasteShortcut() {
 }
 
 copyButton.addEventListener("click", async () => {
-  if (!shot || copying) return;
-  const current = shot;
+  if (copyButton.disabled || copying) return;
+  const current = view;
   copying = true;
+  updateControls();
   status.textContent = "";
   try {
     await copyPng(current.blob);
-    if (shot === current) status.textContent = t("copied", pasteShortcut());
+    if (view === current) status.textContent = t("copied", pasteShortcut());
   } catch {
-    if (shot === current) status.textContent = t("copyFailed");
+    if (view === current) status.textContent = t("copyFailed");
   } finally {
     copying = false;
+    updateControls();
   }
 });
 
 pngButton.addEventListener("click", () => {
   withBusy(pngButton, async () => {
-    downloadBlob(shot.blob, `${shot.title}.png`);
+    downloadBlob(view.blob, `${shot.title}.png`);
   });
 });
 
@@ -170,24 +308,24 @@ a4Button.addEventListener("click", () => {
 });
 
 deleteButton.addEventListener("click", async () => {
-  deleteButton.disabled = true;
+  if (deleteButton.disabled) return;
+  busy = true;
+  updateControls();
   try {
     await deleteShot(id);
-    if (image.src.startsWith("blob:")) URL.revokeObjectURL(image.src);
-    bitmap?.close?.();
+    URL.revokeObjectURL(view.url);
+    view = null;
     shot = null;
-    bitmap = null;
     image.removeAttribute("src");
     image.hidden = true;
     meta.textContent = "";
     storageNote.hidden = true;
-    status.hidden = false;
     status.textContent = t("shotDeleted");
-    for (const button of controls) button.disabled = true;
   } catch (error) {
-    status.hidden = false;
     status.textContent = error?.message || t("saveFailed");
-    deleteButton.disabled = false;
+  } finally {
+    busy = false;
+    updateControls();
   }
 });
 
@@ -212,22 +350,15 @@ if (!id) {
         return;
       }
       shot = stored;
-      bitmap = await createImageBitmap(stored.blob);
-      const notes = [`${bitmap.width} × ${bitmap.height}`];
-      if (stored.scaled) notes.push(t("scaledEdge"));
-      if (stored.truncated) notes.push(t("truncatedNote"));
-      if (stored.incomplete) notes.push(t("incompleteNote"));
-      meta.textContent = `${stored.title} · ${notes.join(" · ")}`;
+      await showPreview(stored.blob);
       const path = document.querySelector("#capture-path");
       if (path && stored.capture) {
         path.dataset.capturePath = stored.capture.path || "";
         path.textContent = stored.capture.line || "";
       }
-      image.src = URL.createObjectURL(stored.blob);
-      image.hidden = false;
       status.textContent = "";
       storageNote.hidden = false;
-      for (const button of controls) button.disabled = false;
+      updateControls();
     })
     .catch((error) => {
       fail(error?.message || t("openFailed"));

@@ -2,6 +2,7 @@ import { beginPageCapture, findMarkedScroller, framesNeedWait, hideOverlays, pag
 import { chooseScrollMode, contentBox, captureOverlap, seamBandCss, innerScrollTarget, matchBandOffset, nextInnerStrip, sidebarColumns, viewportArea } from "./scroll-plan.js";
 import { captureErrorKind, captureIsIncomplete, fitsWorkingCanvas, innerComposition, isForeignTab, planOutputSize, sameDocumentUrl, sanitizeStoredError, shouldRestoreDocument, workingTileHeight } from "./capture-rules.js";
 import { putShot } from "./idb.js";
+import { encodePainted, pngChunk } from "./png.js";
 
 let captureLock = 0;
 const aborted = new Set();
@@ -316,30 +317,6 @@ async function shotToPng(bytesList) {
     return loadPng(bytes);
   });
   return { blob, width: planned.width, height: planned.height, scaled: planned.scaled, reason: planned.reason };
-}
-
-function crc32(bytes) {
-  let c = ~0;
-  for (let i = 0; i < bytes.length; i += 1) {
-    c ^= bytes[i];
-    for (let k = 0; k < 8; k += 1) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
-  }
-  return ~c >>> 0;
-}
-
-function pngChunk(type, data) {
-  const out = new Uint8Array(12 + data.length);
-  const view = new DataView(out.buffer);
-  view.setUint32(0, data.length);
-  out[4] = type.charCodeAt(0);
-  out[5] = type.charCodeAt(1);
-  out[6] = type.charCodeAt(2);
-  out[7] = type.charCodeAt(3);
-  out.set(data, 8);
-  const signed = new Uint8Array(4 + data.length);
-  signed.set(out.subarray(4, 8 + data.length));
-  view.setUint32(8 + data.length, crc32(signed));
-  return out;
 }
 
 async function encodePng(sizes, outW, outH, scale, takeBitmap) {
@@ -748,57 +725,6 @@ function paintInner(ctx, scene) {
   }
 }
 
-async function encodePainted(width, height, paint) {
-  const stream = new CompressionStream("deflate");
-  const writer = stream.writable.getWriter();
-  const reader = stream.readable.getReader();
-  const compressed = [];
-  const pump = (async () => {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      compressed.push(value);
-    }
-  })();
-  const bandLimit = workingTileHeight(width);
-  let written = 0;
-  while (written < height) {
-    const bandH = Math.min(bandLimit, height - written);
-    const canvas = new OffscreenCanvas(width, bandH);
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    ctx.translate(0, -written);
-    paint(ctx);
-    const pixels = ctx.getImageData(0, 0, width, bandH).data;
-    const stride = width * 4;
-    for (let y = 0; y < bandH; y += 1) {
-      const row = new Uint8Array(1 + stride);
-      row.set(pixels.subarray(y * stride, (y + 1) * stride), 1);
-      await writer.ready;
-      await writer.write(row);
-    }
-    canvas.width = 0;
-    canvas.height = 0;
-    written += bandH;
-  }
-  await writer.close();
-  await pump;
-  const ihdr = new Uint8Array(13);
-  const view = new DataView(ihdr.buffer);
-  view.setUint32(0, width);
-  view.setUint32(4, height);
-  ihdr[8] = 8;
-  ihdr[9] = 6;
-  const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk("IHDR", ihdr)];
-  for (const part of compressed) {
-    const chunkSize = 1024 * 1024;
-    for (let i = 0; i < part.length; i += chunkSize) parts.push(pngChunk("IDAT", part.subarray(i, i + chunkSize)));
-  }
-  parts.push(pngChunk("IEND", new Uint8Array()));
-  const blob = new Blob(parts, { type: "image/png" });
-  if (!blob.size) throw new Error(t("imageTooBig"));
-  return blob;
-}
-
 async function composeInner(tiles, cssWidth) {
   const sizes = tiles.map((tile) => pngSize(tile.bytes));
   if (!sizes[0]?.width) throw new Error(t("noImage"));
@@ -839,7 +765,8 @@ async function composeInner(tiles, cssWidth) {
       const blob = new Blob([await encodeImageData(ctx.getImageData(0, 0, width, height))], { type: "image/png" });
       return { blob, width, height, scaled: false, reason: "" };
     }
-    const blob = await encodePainted(width, height, (ctx) => {
+    const blob = await encodePainted(width, height, (ctx, top) => {
+      ctx.translate(0, -top);
       paintInner(ctx, { width, height, outScale, layout, placed, decoded, fullWidth });
     });
     return { blob, width, height, scaled: planned.scaled, reason: planned.reason };
