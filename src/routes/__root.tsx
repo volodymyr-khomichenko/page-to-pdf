@@ -3,6 +3,8 @@ import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import appCss from "../styles.css?url";
 
+const landingPreview = import.meta.env.DEV && import.meta.env.MODE === "page-to-ai";
+
 export const Route = createRootRoute({
   head: () => ({
     meta: [
@@ -17,18 +19,22 @@ export const Route = createRootRoute({
       { rel: "icon", type: "image/png", href: "/brand/icon32.png", sizes: "32x32" },
       { rel: "icon", type: "image/svg+xml", href: "/brand/icon32.svg" },
       { rel: "stylesheet", href: appCss },
-      ...(import.meta.env.PROD
+      ...(import.meta.env.PROD || landingPreview
         ? []
         : [
             { rel: "manifest", href: "/__grok/manifest.webmanifest" },
             { rel: "apple-touch-icon", href: "/__grok/icon-180.png" },
           ]),
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap",
-      },
+      ...(landingPreview
+        ? []
+        : [
+            { rel: "preconnect", href: "https://fonts.googleapis.com" },
+            { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" as const },
+            {
+              rel: "stylesheet",
+              href: "https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap",
+            },
+          ]),
     ],
   }),
   component: RootDocument,

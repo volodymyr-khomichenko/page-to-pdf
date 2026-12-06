@@ -1,12 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { LandingPage, alternateLinks, ukrainianCopy } from "@/components/landing-page";
 
+const preview = import.meta.env.DEV && import.meta.env.MODE === "page-to-ai"
+  ? await import("@/components/page-to-ai-preview")
+  : null;
+
 const title = "Page to PDF — Full Page Screenshot";
 const description =
   "Розширення для Chrome: знімає залогінену сторінку — кабінет, аналітику, адмінку — і зберігає PNG або PDF для AI.";
 
 export const Route = createFileRoute("/uk")({
-  head: () => ({
+  head: () => preview ? preview.pageToAiPreviewHead("uk") : ({
     meta: [
       { title },
       { name: "description", content: description },
@@ -16,5 +20,5 @@ export const Route = createFileRoute("/uk")({
     ],
     links: alternateLinks,
   }),
-  component: () => <LandingPage copy={ukrainianCopy} />,
+  component: () => preview ? <preview.PageToAiPreview lang="uk" /> : <LandingPage copy={ukrainianCopy} />,
 });

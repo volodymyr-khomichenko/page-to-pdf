@@ -12,6 +12,8 @@
     "db:migrate": "node scripts/migrate.mjs",
     "build:dev": "node scripts/with-app-env.mjs vite build --mode development",
     "preview": "node scripts/with-app-env.mjs vite preview",
+    "preview:landing": "node scripts/with-app-env.mjs vite dev --mode page-to-ai --host 0.0.0.0 --port 3000",
+    "pack:extension:dev": "node scripts/dev-extension-package.mjs",
     "preview:restart": "node scripts/preview.mjs restart",
     "preview:stop": "node scripts/preview.mjs stop",
     "typecheck": "tsc --noEmit",

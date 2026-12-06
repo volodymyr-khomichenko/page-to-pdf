@@ -4,7 +4,11 @@
 
 **Stage:** Active Development, before Feature Freeze.
 
-Page to PDF helps people who regularly use AI bring a readable visual record of an open webpage into the assistant they choose. The shortest path is to capture the page, copy its PNG, and paste it into a chat. The public name, repository, extension identity, and deployment URLs stay in place until the Product Owner approves a final brand name.
+Page to PDF helps people who regularly use AI bring a readable visual record of an open webpage into the assistant they choose. The shortest path is to capture the page, copy its PNG, and paste it into a chat. The development landing page presents the proposed name **Page to AI — Full Page Screenshot** for Product Owner review. The public extension is **Page to PDF — Full Page Screenshot**. The published extension, approved logo, repository, and production URLs retain their current identity pending approval.
+
+## Development landing page
+
+The English and Ukrainian preview leads with the capture, prepare, and share workflow. It shows the actual Chrome result interface using synthetic dashboard data. The preview offers the current development build as a ZIP for manual installation in desktop Chrome. Store availability, a final rename, and production publication require separate approval. See [development preview and packaging](docs/landing-preview.md).
 
 ## Who it is for
 
