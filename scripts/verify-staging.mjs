@@ -1,0 +1,74 @@
+import { createHash } from "node:crypto";
+import { strFromU8, unzipSync } from "fflate";
+
+export const productionHost = "page-to-pdf-screenshot.vercel.app";
+
+export function stagingOrigin(value) {
+  const url = new URL(value);
+  if (url.protocol !== "https:" || !url.hostname.endsWith(".vercel.app") ||
+      url.hostname === productionHost || url.href !== url.origin + "/") {
+    throw new Error("Expected a dedicated HTTPS Vercel staging origin");
+  }
+  return url;
+}
+
+function requireCheck(ok, message) {
+  if (!ok) throw new Error(message);
+}
+
+export async function verifyStaging(value, { bypass, expected } = {}) {
+  const origin = new URL(value);
+  if (bypass) stagingOrigin(origin);
+  const request = (route, authenticated = true) => fetch(new URL(route, origin), {
+    redirect: "manual",
+    signal: AbortSignal.timeout(20_000),
+    headers: authenticated && bypass ? { "x-vercel-protection-bypass": bypass } : {},
+  });
+
+  const get = async (route) => {
+    const response = await request(route);
+    requireCheck(response.ok, `Staging request failed for ${route} (HTTP ${response.status})`);
+    if (bypass) requireCheck(/\bnoindex\b/i.test(response.headers.get("x-robots-tag") || ""),
+      `Missing noindex header on ${route}`);
+    return response;
+  };
+
+  const info = await (await get("/build-info.json")).json();
+  requireCheck(info.channel === "staging" &&
+    /^[a-f0-9]{40}$/.test(info.commit) && /^\d+(?:\.\d+){2,3}$/.test(info.version) &&
+    /^\d{4}-\d{2}-\d{2}$/.test(info.date) && /^[a-f0-9]{64}$/.test(info.sha256),
+  "Invalid staging build metadata");
+  const name = `page-to-ai-${info.version}.zip`;
+  requireCheck(info.download === `/downloads/${info.commit}/${name}`, "Unexpected ZIP URL");
+  if (expected) {
+    for (const key of Object.keys(expected)) {
+      requireCheck(info[key] === expected[key], `Staging metadata differs from build: ${key}`);
+    }
+  }
+
+  for (const [route, label] of [["/", "Development preview"], ["/uk", "Попередня версія для розробки"]]) {
+    const html = await (await get(route)).text();
+    requireCheck(html.includes(label) && /<meta[^>]+name="robots"[^>]+noindex/i.test(html),
+      `Staging marker or robots metadata missing from ${route}`);
+    requireCheck(html.includes(`class="ai-version">${info.version}</span>`) &&
+      html.includes(`href="${info.download}"`) && html.includes(`>${info.date}</time>`),
+    `Version, update date or ZIP link is wrong on ${route}`);
+  }
+
+  requireCheck(/Disallow:\s*\//.test(await (await get("/robots.txt")).text()), "Staging must disallow crawling");
+  const zip = new Uint8Array(await (await get(info.download)).arrayBuffer());
+  requireCheck(createHash("sha256").update(zip).digest("hex") === info.sha256, "ZIP checksum mismatch");
+  const files = unzipSync(zip);
+  const manifest = JSON.parse(strFromU8(files["page-to-pdf/manifest.json"]));
+  requireCheck(manifest.version === info.version && manifest.version_name === info.version &&
+    manifest.name === "Page to AI — Full Page Screenshot & PDF" && files["page-to-pdf/background.js"],
+  "ZIP manifest or extension files are inconsistent");
+  if (bypass) {
+    await Promise.all(["/", "/uk", "/build-info.json", info.download].map(async (route) => {
+      const response = await request(route, false);
+      requireCheck([401, 403].includes(response.status), `Unauthorized request to ${route} was not rejected`);
+      await response.body?.cancel();
+    }));
+  }
+  return info;
+}

@@ -15,11 +15,14 @@ import landingCss from "./landing-page.css?url";
 
 type Language = keyof typeof landingContent;
 
-const site = "https://page-to-pdf-screenshot.vercel.app";
+const stagingOrigin = import.meta.env.VITE_PAGE_TO_AI_STAGING_ORIGIN;
+const site = stagingOrigin || "https://page-to-pdf-screenshot.vercel.app";
+const stagingCommit = import.meta.env.VITE_PAGE_TO_AI_STAGING_COMMIT;
+const updatedDate = import.meta.env.VITE_PAGE_TO_AI_STAGING_DATE;
 const privacyPolicy = "https://khomichenko.com/privacy-policy/#page-to-pdf";
 const extensionVersion = manifest.version_name;
 const zipName = `page-to-ai-${extensionVersion}.zip`;
-const downloadPath = `/downloads/${zipName}`;
+const downloadPath = stagingOrigin ? `/downloads/${stagingCommit}/${zipName}` : `/downloads/${zipName}`;
 const sectionIds = ["how-it-works", "privacy", "installation"];
 
 const screenshots = {
@@ -33,7 +36,8 @@ export function landingHead(lang: Language) {
   const social = new URL(screenshots[lang].social, site).href;
   return {
     meta: [
-      { title: copy.title },
+      { title: stagingOrigin ? `${copy.title} · ${copy.preview}` : copy.title },
+      ...(stagingOrigin ? [{ name: "robots", content: "noindex, nofollow" }] : []),
       { name: "description", content: copy.description },
       { property: "og:type", content: "website" },
       { property: "og:site_name", content: "Page to AI" },
@@ -106,17 +110,20 @@ export function LandingPage({ lang }: { lang: Language }) {
       <main id="main" tabIndex={-1}>
         <section className="ai-wrap ai-hero" aria-labelledby="ai-headline">
           <div className="ai-hero-copy">
-            <p className="ai-kicker">{copy.productType}</p>
+            <p className="ai-kicker">{stagingOrigin ? copy.preview : copy.productType}</p>
             <h1 id="ai-headline">{copy.headline[0]} <span>{copy.headline[1]}</span></h1>
             <p className="ai-intro">{copy.intro}</p>
             <div className="ai-actions">
-              <DownloadButton label={copy.download} />
+              <DownloadButton label={stagingOrigin ? copy.stagingDownload : copy.download} />
               <a className="ai-button ai-secondary" href="#how-it-works">
                 {copy.howLink}
                 <ArrowDown size={15} aria-hidden="true" />
               </a>
             </div>
-            <p className="ai-install-note"><span className="ai-version">{extensionVersion}</span> {copy.installNote}</p>
+            <p className="ai-install-note">
+              <span className="ai-version">{extensionVersion}</span> {copy.installNote}
+              {stagingOrigin && <span>{copy.updated} <time dateTime={updatedDate}>{updatedDate}</time></span>}
+            </p>
           </div>
           <figure className="ai-hero-figure">
             <img src={images.result} alt={copy.resultAlt} width="1120" height="696" fetchPriority="high" />
@@ -159,7 +166,7 @@ export function LandingPage({ lang }: { lang: Language }) {
           <div>
             <h2 id="ai-install-heading">{copy.install.title}</h2>
             <div className="ai-install-action">
-              <DownloadButton label={copy.download} />
+              <DownloadButton label={stagingOrigin ? copy.stagingDownload : copy.download} />
               <p className="ai-install-note">{zipName}</p>
             </div>
           </div>

@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import test from "node:test";
+import { packExtension } from "./pack-extension.mjs";
+import { stagingOrigin, verifyStaging } from "./verify-staging.mjs";
+
+const origin = "https://fixture-staging.vercel.app";
+const archive = packExtension();
+const commit = "1".repeat(40);
+const info = {
+  channel: "staging",
+  version: archive.manifest.version,
+  commit,
+  date: "2026-12-06",
+  sha256: createHash("sha256").update(archive.bytes).digest("hex"),
+  download: `/downloads/${commit}/${archive.name}`,
+};
+
+function mockPreview(t, options = {}) {
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    assert.equal(url.origin, origin);
+    const authenticated = request.headers["x-vercel-protection-bypass"] === "test";
+    if (!authenticated && options.publicPath !== url.pathname) return new Response(null, { status: 401 });
+
+    const headers = { "x-robots-tag": "noindex, nofollow" };
+    const response = (body) => new Response(body, { headers });
+    if (url.pathname === "/build-info.json") return response(JSON.stringify(info));
+    if (url.pathname === "/robots.txt") return response("User-agent: *\nDisallow: /\n");
+    if (url.pathname === info.download) return response(options.badArchive ? "wrong ZIP" : archive.bytes);
+    const label = url.pathname === "/uk" ? "Попередня версія для розробки" : "Development preview";
+    const version = options.wrongVersion ? "1.0.0" : info.version;
+    if (options.indexablePath === url.pathname) delete headers["x-robots-tag"];
+    return response(`<meta name="robots" content="noindex"><h1>${label}</h1>
+      <span class="ai-version">${version}</span><time>${info.date}</time>
+      <a href="${info.download}">Download</a>`);
+  });
+}
+
+test("staging accepts the matching protected preview and ZIP", async (t) => {
+  mockPreview(t);
+  assert.deepEqual(await verifyStaging(origin, { bypass: "test", expected: info }), info);
+});
+
+test("staging rejects an anonymously accessible download", async (t) => {
+  mockPreview(t, { publicPath: info.download });
+  await assert.rejects(verifyStaging(origin, { bypass: "test" }), /Unauthorized request/);
+});
+
+test("staging rejects a mismatched ZIP checksum", async (t) => {
+  mockPreview(t, { badArchive: true });
+  await assert.rejects(verifyStaging(origin, { bypass: "test" }), /ZIP checksum mismatch/);
+});
+
+test("staging rejects a missing noindex header and a mismatched page version", async (t) => {
+  mockPreview(t, { indexablePath: "/uk" });
+  await assert.rejects(verifyStaging(origin, { bypass: "test" }), /Missing noindex header/);
+  t.mock.restoreAll();
+  mockPreview(t, { wrongVersion: true });
+  await assert.rejects(verifyStaging(origin, { bypass: "test" }), /Version, update date or ZIP link is wrong/);
+});
+
+test("staging will not target production or other hosts", () => {
+  for (const url of ["https://page-to-pdf-screenshot.vercel.app", "http://staging.vercel.app",
+    "https://staging.vercel.app/path", "https://other.example"]) {
+    assert.throws(() => stagingOrigin(url), /dedicated HTTPS Vercel staging origin/);
+  }
+});

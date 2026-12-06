@@ -11,7 +11,11 @@ const origin = new URL(process.env.PREVIEW_ORIGIN || "http://127.0.0.1:3002");
 const output = path.resolve(process.argv[2] || "artifacts");
 const scratch = await fs.mkdtemp(path.join(os.tmpdir(), "ptp-preview-"));
 const expectedName = `page-to-ai-${manifest.version_name}.zip`;
-const production = "https://page-to-pdf-screenshot.vercel.app";
+const staging = process.env.STAGING_URL
+  ? await (await fetch(new URL("/build-info.json", origin))).json()
+  : null;
+const site = staging ? new URL(process.env.STAGING_URL).origin : "https://page-to-pdf-screenshot.vercel.app";
+const downloadPath = staging ? staging.download : `/downloads/${expectedName}`;
 await fs.mkdir(output, { recursive: true });
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_PATH,
@@ -80,12 +84,17 @@ try {
     assert.ok(webFontBytes > 0);
 
     assert.ok(metadata.description.length >= 80);
-    assert.equal(metadata.canonical, production + route);
-    assert.deepEqual(metadata.alternates, [["en", production + "/"], ["uk", production + "/uk"], ["x-default", production + "/"]]);
-    assert.doesNotMatch(metadata.robots, /noindex/i);
+    assert.equal(metadata.canonical, site + route);
+    assert.deepEqual(metadata.alternates, [["en", site + "/"], ["uk", site + "/uk"], ["x-default", site + "/"]]);
+    if (staging) {
+      assert.match(metadata.robots, /noindex/i);
+      assert.equal(await page.$eval(".ai-install-note time", (node) => node.dateTime), staging.date);
+    } else {
+      assert.doesNotMatch(metadata.robots, /noindex/i);
+    }
     assert.equal(metadata.og.length, 1);
     assert.deepEqual(metadata.socialSize, ["1200", "630"]);
-    assert.equal(new URL(metadata.og[0]).origin, production);
+    assert.equal(new URL(metadata.og[0]).origin, site);
     const localCard = new URL(new URL(metadata.og[0]).pathname, origin).href;
     const og = await fetch(localCard);
     assert.equal(og.status, 200);
@@ -98,7 +107,10 @@ try {
     assert.deepEqual(socialSize, [1200, 630]);
     assert.equal(metadata.headings, 1);
     assert.equal(metadata.sections, 4);
-    assert.deepEqual(metadata.downloads, Array(2).fill({ label, file: expectedName, path: `/downloads/${expectedName}` }));
+    assert.deepEqual(metadata.downloads, Array(2).fill({
+      label: staging ? (lang === "en" ? "Download Chrome Extension" : "Завантажити розширення Chrome") : label,
+      file: expectedName, path: downloadPath,
+    }));
     assert.equal(await page.$eval(".ai-version", (node) => node.textContent), manifest.version_name);
 
     for (const width of [320, 390, 768, 1024, 1440, 1920]) {

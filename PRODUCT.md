@@ -10,6 +10,10 @@ Page to AI helps people bring a readable record of an open webpage into the assi
 
 The English and Ukrainian pages show Capture → Prepare → Share with actual Chrome screenshots from a synthetic dashboard. The desktop Chrome ZIP and landing version come from the same Chrome manifest. Existing unpacked users can update in their original folder. Production rollout follows Product Studio’s release QA gate. See [release candidate and staging](docs/landing-preview.md).
 
+## Permanent development workflow
+
+Run typecheck and Chrome development tests, then commit and push each verified iteration. Advance the dedicated `staging` branch to that revision. CI repeats the tests, builds the website and installable extension ZIP from the same commit, verifies the protected Preview, and moves the stable staging URL only after the checks pass. Report the URL, version, commit SHA, and verification results. Keep successful immutable deployments for rollback. [Staging setup and rollback](docs/development-staging.md)
+
 ## Who it is for
 
 Analysts, researchers, marketers, support and operations teams, and other frequent AI users who need to discuss information visible in a browser. Typical examples include dashboards, reports, account portals, and internal tools the user can already access. The capture preserves visual context such as labels, layout, and charts.

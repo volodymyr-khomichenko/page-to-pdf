@@ -1,0 +1,60 @@
+name: Page to AI staging
+
+on:
+  push:
+    branches: [staging]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: page-to-ai-staging
+  cancel-in-progress: false
+
+jobs:
+  verify-and-promote:
+    name: Verify and promote protected staging
+    if: github.repository == 'volodymyr-khomichenko/page-to-pdf'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    env:
+      STAGING_URL: ${{ vars.STAGING_URL }}
+      REQUIRE_BROWSER: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Typecheck and run development regression tests
+        run: |
+          chrome="$(command -v google-chrome || command -v google-chrome-stable)"
+          test -x "$chrome"
+          echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
+          npm run typecheck
+          CHROME_PATH="$chrome" npm test
+      - name: Build the website and installation ZIP
+        run: node scripts/build-staging.mjs
+      - name: Verify the built site and install its ZIP in Chrome
+        env:
+          PREVIEW_ORIGIN: http://127.0.0.1:3002
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 3002 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in {1..30}; do
+            if curl -fsS "$PREVIEW_ORIGIN/build-info.json" -o /dev/null; then break; fi
+            sleep 1
+          done
+          node --input-type=module -e 'import { verifyStaging } from "./scripts/verify-staging.mjs"; console.log(await verifyStaging(process.env.PREVIEW_ORIGIN));'
+          node scripts/verify-page-to-ai-build.mjs artifacts/staging-verification
+      - name: Deploy and verify a protected Vercel preview before moving its alias
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_STAGING_PROJECT_NAME: ${{ vars.VERCEL_STAGING_PROJECT_NAME }}
+        run: node scripts/deploy-staging.mjs
