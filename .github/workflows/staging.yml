@@ -28,13 +28,19 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - name: Typecheck and run development regression tests
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Run development regression tests in Chrome
+        shell: bash
         run: |
           chrome="$(command -v google-chrome || command -v google-chrome-stable)"
           test -x "$chrome"
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
-          npm run typecheck
-          CHROME_PATH="$chrome" npm test
+          "$chrome" --version
+          if ! CHROME_PATH="$chrome" npm test 2>&1 | tee "$RUNNER_TEMP/page-to-ai-tests.log"; then
+            awk '/^✖ |^ℹ (fail|skipped)|^Error: / { print "::error title=Development regression::" substr($0,1,800) }' "$RUNNER_TEMP/page-to-ai-tests.log"
+            exit 1
+          fi
       - name: Build the website and installation ZIP
         run: node scripts/build-staging.mjs
       - name: Verify the built site and install its ZIP in Chrome
