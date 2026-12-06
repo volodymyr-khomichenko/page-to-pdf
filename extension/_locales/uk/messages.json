@@ -1,14 +1,14 @@
 {
   "appName": {
-    "message": "Page to PDF — Full Page Screenshot",
+    "message": "Page to AI — Full Page Screenshot & PDF",
     "description": "Назва розширення. Однакова в усіх мовах."
   },
   "appDesc": {
-    "message": "Знімає залогінену сторінку — кабінет, аналітику, адмінку — у PNG або PDF, щоб дати файл AI.",
+    "message": "Знімайте вебсторінки повністю, обрізайте й приховуйте дані локально. Копіюйте зображення або зберігайте PNG чи PDF.",
     "description": "Опис для магазину, до 132 символів."
   },
   "actionTitle": {
-    "message": "Зняти всю сторінку в PDF",
+    "message": "Page to AI — Зняти всю сторінку",
     "description": "Підказка на панелі."
   },
   "commandDesc": {
@@ -16,7 +16,7 @@
     "description": "Опис клавіатурного скорочення."
   },
   "resultTitle": {
-    "message": "Знімок сторінки",
+    "message": "Page to AI — Знімок сторінки",
     "description": "Заголовок вкладки знімка."
   },
   "privacy": {

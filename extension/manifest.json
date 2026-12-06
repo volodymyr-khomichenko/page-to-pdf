@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "Page to PDF — Full Page Screenshot",
+  "name": "Page to AI — Full Page Screenshot & PDF",
   "description": "__MSG_appDesc__",
   "default_locale": "en",
-  "version": "1.0.32",
-  "version_name": "1.0.32-dev",
+  "version": "1.0.33",
+  "version_name": "1.0.33",
   "homepage_url": "https://page-to-pdf-screenshot.vercel.app/",
   "action": {
     "default_title": "__MSG_actionTitle__",

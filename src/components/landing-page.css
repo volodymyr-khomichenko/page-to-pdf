@@ -82,20 +82,11 @@ html[lang="uk"] .ai-site h1 { font-size: clamp(36px, 3.6vw, 58px); letter-spacin
 .ai-step-image img { width: 100%; height: auto; border: 1px solid var(--ai-line); border-radius: 3px; }
 .ai-step-text { display: flex; gap: 12px; padding: 15px 16px 17px; }
 .ai-step-number { display: grid; place-items: center; flex: 0 0 26px; height: 26px; border: 1px solid var(--ai-line); border-radius: 3px; color: var(--ai-blue); font-size: 13px; font-weight: 700; }
-.ai-step p, .ai-feature-list p { margin-top: 5px; color: var(--ai-muted); font-size: 15px; }
+.ai-step p { margin-top: 5px; color: var(--ai-muted); font-size: 15px; }
 
-.ai-feature-preview { height: clamp(45px, 10vw, 130px); overflow: hidden; margin-top: 24px; border: 1px solid var(--ai-line); border-radius: 3px; background: var(--ai-tint); }
-.ai-feature-preview img { width: 100%; height: auto; }
-.ai-site .ai-feature-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); list-style: none; padding: 0; margin-top: 22px; }
-.ai-feature-list li { display: flex; gap: 12px; padding: 15px 14px 15px 0; border-bottom: 1px solid var(--ai-line); }
-.ai-feature-list svg, .ai-privacy-icon { color: var(--ai-blue); }
-.ai-feature-list h3 { font-size: 16px; }
 .ai-split { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: clamp(18px, 5vw, 80px); align-items: start; }
 .ai-split h2 { max-width: 410px; }
-.ai-use-list > div { display: grid; grid-template-columns: minmax(135px, 3fr) minmax(0, 7fr); gap: 12px; padding: 11px 0; border-top: 1px solid var(--ai-line); }
-.ai-use-list > div:first-child { padding-top: 0; border-top: 0; }
-.ai-use-list dt { font-weight: 700; }
-.ai-use-list dd, .ai-privacy-content, .ai-install li, .ai-faq p { color: var(--ai-muted); }
+.ai-privacy-content, .ai-install-guide, .ai-faq p { color: var(--ai-muted); }
 .ai-privacy-icon { margin-bottom: 11px; }
 .ai-site .ai-privacy-content ul { display: grid; gap: 6px; margin: 13px 0 14px; padding-left: 21px; list-style: disc; }
 .ai-text-link { display: inline-flex; min-height: 44px; align-items: center; gap: 4px; color: var(--ai-blue); font-weight: 700; }
@@ -105,6 +96,7 @@ html[lang="uk"] .ai-site h1 { font-size: clamp(36px, 3.6vw, 58px); letter-spacin
 .ai-install-action { margin-top: 20px; }
 .ai-site .ai-install ol { list-style: decimal; display: grid; gap: 11px; padding: 0 0 0 23px; }
 .ai-install li { padding-left: 4px; }
+.ai-install-guide p { margin-top: 14px; font-size: 14px; }
 .ai-install li::marker { color: var(--ai-blue); font-weight: 700; }
 .ai-faq details { border-bottom: 1px solid var(--ai-line); }
 .ai-faq details:first-child { border-top: 1px solid var(--ai-line); }
@@ -120,7 +112,6 @@ html[lang="uk"] .ai-site h1 { font-size: clamp(36px, 3.6vw, 58px); letter-spacin
 
 @media (max-width: 1050px) {
   .ai-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.13fr); }
-  .ai-site .ai-feature-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 790px) {
@@ -139,6 +130,4 @@ html[lang="uk"] .ai-site h1 { font-size: clamp(36px, 3.6vw, 58px); letter-spacin
   .ai-site h1 { font-size: 40px; }
   html[lang="uk"] .ai-site h1 { font-size: 34px; }
   .ai-actions { align-items: flex-start; flex-direction: column; }
-  .ai-site .ai-feature-list { grid-template-columns: minmax(0, 1fr); }
-  .ai-use-list > div { grid-template-columns: minmax(0, 1fr); gap: 1px; }
 }

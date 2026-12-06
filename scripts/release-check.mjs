@@ -1,8 +1,9 @@
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { unzipSync } from "fflate";
+import { packExtension } from "./pack-extension.mjs";
 import { assertReleaseReport, releaseEnv, runTestFile } from "./test-report.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -22,15 +23,24 @@ function fail(message) {
 }
 
 function extractStoreZip() {
-  const packed = path.join(root, "public", "page-to-pdf.zip");
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, "extension/manifest.json"), "utf8"));
-  const store = path.join(root, "public", `page-to-pdf-${manifest.version}-cws.zip`);
-  if (!fs.existsSync(store)) fail(`Missing store zip ${store}`);
+  const manual = packExtension({ root });
+  const store = packExtension({ root, store: true });
+  const site = path.resolve(root, process.env.PAGE_TO_AI_SITE_OUTPUT || ".vercel/output/static");
+  const artifacts = path.resolve(root, process.env.PAGE_TO_AI_RELEASE_ARTIFACTS || "artifacts");
+  const manualPath = path.join(site, "downloads", manual.name);
+  const legacyPath = path.join(site, "page-to-pdf.zip");
+  const storePath = path.join(artifacts, store.name);
+  for (const [file, expected] of [[manualPath, manual.bytes], [legacyPath, manual.bytes], [storePath, store.bytes]]) {
+    if (!fs.existsSync(file)) fail(`Missing candidate archive ${file}`);
+    if (!fs.readFileSync(file).equals(expected)) fail(`Candidate archive differs from the source revision: ${file}`);
+  }
+  const { manifest } = manual;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ptp-store-"));
-  const extracted = spawnSync("python3", ["-c", "import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])", store, dir], {
-    encoding: "utf8",
-  });
-  if (extracted.status !== 0) fail(extracted.stderr || "Could not extract the store zip");
+  for (const [name, bytes] of Object.entries(unzipSync(store.bytes))) {
+    const file = path.join(dir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, bytes);
+  }
   const packedManifest = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
   if (packedManifest.version !== manifest.version) fail(`Store zip is ${packedManifest.version}, source is ${manifest.version}`);
   const permissions = [...(packedManifest.permissions || [])].sort();
@@ -42,11 +52,6 @@ function extractStoreZip() {
   const background = fs.readFileSync(path.join(dir, "background.js"), "utf8");
   if (!background.includes("planOutputSize") || background.includes("fitCaptureSize")) {
     fail("Store zip is not the native-resolution capture build.");
-  }
-  if (!fs.existsSync(packed)) fail("Manual install zip is missing.");
-  const landing = fs.readFileSync(path.join(root, "src/components/landing-page.tsx"), "utf8");
-  if (!landing.includes(`Version ${manifest.version}.`) || !landing.includes(`Версія ${manifest.version}.`)) {
-    fail("Landing pages do not match the extension version.");
   }
   return { dir, version: manifest.version };
 }

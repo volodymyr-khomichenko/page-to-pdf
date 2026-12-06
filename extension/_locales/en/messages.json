@@ -1,14 +1,14 @@
 {
   "appName": {
-    "message": "Page to PDF — Full Page Screenshot",
+    "message": "Page to AI — Full Page Screenshot & PDF",
     "description": "Extension name. Same in every language."
   },
   "appDesc": {
-    "message": "Capture a logged-in dashboard or private page as PNG or PDF, then give the file to an AI.",
+    "message": "Capture full webpages, crop and redact locally, then copy an image or export PNG or PDF.",
     "description": "Store description, 132 characters or fewer."
   },
   "actionTitle": {
-    "message": "Capture the full page as PDF",
+    "message": "Page to AI — Capture full page",
     "description": "Toolbar tooltip."
   },
   "commandDesc": {
@@ -16,7 +16,7 @@
     "description": "Keyboard shortcut description."
   },
   "resultTitle": {
-    "message": "Page screenshot",
+    "message": "Page to AI — Page screenshot",
     "description": "Result tab title."
   },
   "privacy": {

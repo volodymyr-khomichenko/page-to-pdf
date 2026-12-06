@@ -1,314 +1,190 @@
 import { Link } from "@tanstack/react-router";
-import { FileImage, FileText, PanelTop } from "lucide-react";
-import type { ReactNode } from "react";
+import { ArrowDown, ArrowDownToLine, ArrowUpRight, ShieldCheck } from "lucide-react";
+import manifest from "../../extension/manifest.json";
+import capture from "@/assets/page-to-ai/capture.webp";
+import prepareEn from "@/assets/page-to-ai/prepare-en.webp";
+import prepareUk from "@/assets/page-to-ai/prepare-uk.webp";
+import resultEn from "@/assets/page-to-ai/result-en.webp";
+import resultUk from "@/assets/page-to-ai/result-uk.webp";
+import shareEn from "@/assets/page-to-ai/share-en.webp";
+import shareUk from "@/assets/page-to-ai/share-uk.webp";
+import socialEn from "@/assets/page-to-ai/social-en.jpg";
+import socialUk from "@/assets/page-to-ai/social-uk.jpg";
+import { landingContent } from "./page-to-ai-copy";
+import landingCss from "./landing-page.css?url";
 
-/** Flip this on only after the Chrome Web Store listing is actually published. */
-export const CHROME_STORE_LISTED = false;
+type Language = keyof typeof landingContent;
 
-/** Swap this for the listing URL once CHROME_STORE_LISTED is true. */
-export const CHROME_STORE_URL =
-  "https://chromewebstore.google.com/search/Page%20to%20PDF%20Full%20Page%20Screenshot";
+const site = "https://page-to-pdf-screenshot.vercel.app";
+const privacyPolicy = "https://khomichenko.com/privacy-policy/#page-to-pdf";
+const extensionVersion = manifest.version_name;
+const zipName = `page-to-ai-${extensionVersion}.zip`;
+const downloadPath = `/downloads/${zipName}`;
+const sectionIds = ["how-it-works", "privacy", "installation"];
 
-const icons = [
-  <FileImage className="size-5" aria-hidden="true" />,
-  <FileText className="size-5" aria-hidden="true" />,
-  <PanelTop className="size-5" aria-hidden="true" />,
-];
-
-export type LandingCopy = {
-  lang: "en" | "uk";
-  kicker: string;
-  title: string;
-  subtitle: string;
-  cta: string;
-  download: string;
-  version: string;
-  storeNote: string;
-  installLabel: string;
-  steps: { title: string; text: string }[];
-  howTitle: string;
-  how: string[];
-  limitsTitle: string;
-  limits: { title: string; text: string }[];
-  previewTitle: string;
-  privacyNote: string;
+const screenshots = {
+  en: { result: resultEn, prepare: prepareEn, share: shareEn, social: socialEn },
+  uk: { result: resultUk, prepare: prepareUk, share: shareUk, social: socialUk },
 };
 
-export const englishCopy: LandingCopy = {
-  lang: "en",
-  kicker: "Chrome extension",
-  title: "Page to PDF — Full Page Screenshot",
-  subtitle:
-    "Capture a logged-in dashboard or private page as PNG or PDF, then give the file to an AI.",
-  cta: "Add to Chrome",
-  download: "Download page-to-pdf.zip",
-  version: "Version 1.0.27.",
-  storeNote: "Chrome Web Store, or the zip while the listing is not up yet.",
-  installLabel: "How to use",
-  steps: [
-    {
-      title: "Install it",
-      text: "Add it from the Chrome Web Store. Or download page-to-pdf.zip, unzip it, open chrome://extensions, turn on Developer mode, and choose the page-to-pdf folder.",
-    },
-    {
-      title: "Open your page",
-      text: "Open a page you're already signed in to: analytics, an ad account, a CRM, an admin panel or an internal tool.",
-    },
-    {
-      title: "Save the file",
-      text: "Click the icon or press Alt+Shift+Y, then download PNG or PDF from the new tab.",
-    },
-  ],
-  howTitle: "How to capture",
-  how: [
-    "Install Page to PDF from the Chrome Web Store, or from the page-to-pdf.zip archive.",
-    "Open a page you're already signed in to: analytics, an ad account, a CRM, an admin panel or an internal tool.",
-    "Click the Page to PDF icon or press Alt+Shift+Y.",
-    "Wait a moment. Chrome briefly shows that the page is being debugged, which is how the capture comes out in one piece, without seams.",
-    "In the new tab, download PNG or PDF and, if you want, upload the file to ChatGPT, Claude, Gemini or another AI.",
-  ],
-  limitsTitle: "What works and what doesn't",
-  limits: [
-    {
-      title: "Dashboards, analytics, admin panels",
-      text: "The full height of a page you can already see in your browser. Nothing is sent to a server. Articles work too, but that's not the main use.",
-    },
-    {
-      title: "Two PDFs",
-      text: "One long page as is, or split into A4 sheets. Lines at a page break can be cut.",
-    },
-    {
-      title: "Email and feeds",
-      text: "Inbox-style pages with an inner scroll are captured as one list. Feeds that keep loading more as you scroll stop at the height limit. Chrome system pages can't be captured.",
-    },
-  ],
-  previewTitle: "Dashboard",
-  privacyNote:
-    "Screenshots are stored only in this browser. It keeps up to five recent successful screenshots. New successful captures replace the oldest, and failed captures do not replace them. The page address is not stored. Copy puts the original PNG on the clipboard. Nothing is uploaded.",
-};
+export function landingHead(lang: Language) {
+  const copy = landingContent[lang];
+  const route = lang === "uk" ? "/uk" : "/";
+  const social = new URL(screenshots[lang].social, site).href;
+  return {
+    meta: [
+      { title: copy.title },
+      { name: "description", content: copy.description },
+      { property: "og:type", content: "website" },
+      { property: "og:site_name", content: "Page to AI" },
+      { property: "og:title", content: copy.title },
+      { property: "og:description", content: copy.description },
+      { property: "og:url", content: site + route },
+      { property: "og:locale", content: lang === "uk" ? "uk_UA" : "en_US" },
+      { property: "og:locale:alternate", content: lang === "uk" ? "en_US" : "uk_UA" },
+      { property: "og:image", content: social },
+      { property: "og:image:alt", content: copy.ogAlt },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:title", content: copy.title },
+      { name: "twitter:description", content: copy.description },
+      { name: "twitter:image", content: social },
+      { name: "twitter:image:alt", content: copy.ogAlt },
+    ],
+    links: [
+      { rel: "stylesheet", href: landingCss },
+      { rel: "canonical", href: site + route },
+      { rel: "alternate", hrefLang: "en", href: site + "/" },
+      { rel: "alternate", hrefLang: "uk", href: site + "/uk" },
+      { rel: "alternate", hrefLang: "x-default", href: site + "/" },
+    ],
+  };
+}
 
-export const ukrainianCopy: LandingCopy = {
-  lang: "uk",
-  kicker: "Розширення для Chrome",
-  title: "Page to PDF — Full Page Screenshot",
-  subtitle:
-    "Знімає сторінку, яку не витягнеш публічно: кабінет, аналітику, адмінку. PDF або PNG можна одразу дати в AI.",
-  cta: "Додати в Chrome",
-  download: "Скачати page-to-pdf.zip",
-  version: "Версія 1.0.27.",
-  storeNote: "Chrome Web Store або архів, поки картки в магазині ще немає.",
-  installLabel: "Як користуватися",
-  steps: [
-    {
-      title: "Поставте розширення",
-      text: "Додайте з Chrome Web Store. Або скачайте page-to-pdf.zip, розпакуйте, відкрийте chrome://extensions, увімкніть режим розробника і виберіть папку page-to-pdf.",
-    },
-    {
-      title: "Відкрийте свою сторінку",
-      text: "Відкрийте сторінку, на яку ви вже увійшли: аналітику, рекламний кабінет, CRM, адмінку чи внутрішній інструмент.",
-    },
-    {
-      title: "Збережіть файл",
-      text: "Натисніть іконку або Alt+Shift+Y і скачайте PNG або PDF у новій вкладці.",
-    },
-  ],
-  howTitle: "Як знімати",
-  how: [
-    "Поставте Page to PDF з Chrome Web Store або з архіву page-to-pdf.zip.",
-    "Відкрийте сторінку, на яку ви вже увійшли: аналітику, рекламний кабінет, CRM, адмінку чи внутрішній інструмент.",
-    "Натисніть іконку Page to PDF або Alt+Shift+Y.",
-    "Зачекайте. Chrome на мить напише, що сторінку налагоджують — так знімок виходить цілісним, без швів.",
-    "У новій вкладці скачайте PNG або PDF і за потреби завантажте файл у ChatGPT, Claude, Gemini чи інший AI.",
-  ],
-  limitsTitle: "Що вийде, а що ні",
-  limits: [
-    {
-      title: "Кабінети, аналітика, адмінки",
-      text: "Уся висота сторінки, яку ви вже бачите у своєму браузері. Нічого не відправляється на сервер. Статті теж можна зняти, але це не головне.",
-    },
-    {
-      title: "Два PDF",
-      text: "Одна довга сторінка як є, або нарізка на A4. Рядки на межі аркуша можуть розрізатися.",
-    },
-    {
-      title: "Пошта і стрічки",
-      text: "Сторінки на кшталт пошти з внутрішнім скролом знімаються одним списком. Стрічки, що догружаються без кінця, обриваються на ліміті висоти. Системні сторінки Chrome — ніяк.",
-    },
-  ],
-  previewTitle: "Кабінет",
-  privacyNote:
-    "Знімки зберігаються лише в цьому браузері. Браузер зберігає до п’яти останніх вдалих знімків. Нові вдалі знімки витісняють найстаріші, а невдалі спроби їх не замінюють. Адреса сторінки не зберігається. «Копіювати» кладе оригінальний PNG у буфер. Нічого не надсилається.",
-};
-
-const SITE = "https://page-to-pdf-screenshot.vercel.app";
-
-export const alternateLinks = [
-  { rel: "alternate", hrefLang: "en", href: `${SITE}/` },
-  { rel: "alternate", hrefLang: "uk", href: `${SITE}/uk` },
-  { rel: "alternate", hrefLang: "x-default", href: `${SITE}/` },
-];
-
-const zipInstall = {
-  en: "Download page-to-pdf.zip, unzip it, open chrome://extensions, turn on Developer mode, and choose the page-to-pdf folder.",
-  uk: "Скачайте page-to-pdf.zip, розпакуйте, відкрийте chrome://extensions, увімкніть режим розробника і виберіть папку page-to-pdf.",
-};
-
-export function LandingPage({ copy }: { copy: LandingCopy }) {
-  const steps = copy.steps.map((step, index) =>
-    index === 0 && !CHROME_STORE_LISTED ? { ...step, text: zipInstall[copy.lang] } : step,
-  );
-  const how = copy.how.map((item, index) =>
-    index === 0 && !CHROME_STORE_LISTED ? zipInstall[copy.lang] : item,
-  );
+function DownloadButton({ label }: { label: string }) {
   return (
-    <div className="min-h-screen bg-white">
-      <header className="border-b border-line bg-white">
-        <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
-          <a
-            href="https://khomichenko.com/"
-            className="text-lg font-bold tracking-tight text-ink no-underline"
-          >
-            Volodymyr Khomichenko
+    <a className="ai-button ai-primary" href={downloadPath} download={zipName}>
+      <ArrowDownToLine size={17} aria-hidden="true" />
+      {label}
+    </a>
+  );
+}
+
+export function LandingPage({ lang }: { lang: Language }) {
+  const copy = landingContent[lang];
+  const images = screenshots[lang];
+  const steps = [
+    { src: capture, width: 1120, height: 390 },
+    { src: images.prepare, width: 1048, height: 405 },
+    { src: images.share, width: 1120, height: 425 },
+  ];
+
+  return (
+    <div className="ai-site" id="top">
+      <a href="#main" className="ai-skip">{copy.skip}</a>
+      <header className="ai-header">
+        <div className="ai-wrap ai-header-row">
+          <a className="ai-brand" href="#top">
+            <img src="/brand/icon32.png" width="32" height="32" alt="" />
+            Page to AI
           </a>
-          <LanguageSwitch lang={copy.lang} />
+          <nav className="ai-nav" aria-label={lang === "uk" ? "Розділи" : "Sections"}>
+            {copy.nav.map((label, i) => <a key={label} href={`#${sectionIds[i]}`}>{label}</a>)}
+          </nav>
+          <nav className="ai-language" aria-label={copy.language}>
+            {lang === "en"
+              ? <span aria-current="page" lang="en">EN</span>
+              : <Link to="/" hrefLang="en" lang="en" aria-label="EN — English">EN</Link>}
+            {lang === "uk"
+              ? <span aria-current="page" lang="uk">UA</span>
+              : <Link to="/uk" hrefLang="uk" lang="uk" aria-label="UA — Українська">UA</Link>}
+          </nav>
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-5xl flex-col gap-14 px-5 py-12 sm:px-8 sm:py-16">
-        <section className="grid items-start gap-10 lg:grid-cols-5">
-          <div className="flex flex-col gap-5 lg:col-span-3">
-            <p className="text-xs font-bold tracking-[0.14em] text-stamp uppercase">{copy.kicker}</p>
-            <h1 className="max-w-xl text-4xl leading-tight font-bold text-ink sm:text-[42px] sm:leading-[1.2]">
-              {copy.title}
-            </h1>
-            <p className="max-w-xl text-lg leading-relaxed text-muted">{copy.subtitle}</p>
-            <div className="flex flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-              {CHROME_STORE_LISTED ? (
-                <a
-                  href={CHROME_STORE_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex min-h-12 items-center justify-center rounded-[3px] bg-stamp px-8 text-sm font-bold tracking-wide text-white uppercase no-underline"
-                >
-                  {copy.cta}
-                </a>
-              ) : null}
-              <a
-                href="/page-to-pdf.zip"
-                className={
-                  CHROME_STORE_LISTED
-                    ? "inline-flex min-h-12 items-center justify-center rounded-[3px] border border-stamp bg-white px-8 text-sm font-bold tracking-wide text-stamp uppercase no-underline"
-                    : "inline-flex min-h-12 items-center justify-center rounded-[3px] bg-stamp px-8 text-sm font-bold tracking-wide text-white uppercase no-underline"
-                }
-              >
-                {copy.download}
+      <main id="main" tabIndex={-1}>
+        <section className="ai-wrap ai-hero" aria-labelledby="ai-headline">
+          <div className="ai-hero-copy">
+            <p className="ai-kicker">{copy.productType}</p>
+            <h1 id="ai-headline">{copy.headline[0]} <span>{copy.headline[1]}</span></h1>
+            <p className="ai-intro">{copy.intro}</p>
+            <div className="ai-actions">
+              <DownloadButton label={copy.download} />
+              <a className="ai-button ai-secondary" href="#how-it-works">
+                {copy.howLink}
+                <ArrowDown size={15} aria-hidden="true" />
               </a>
-              <p className="w-full text-sm text-muted">
-                {copy.version}
-                {CHROME_STORE_LISTED ? ` ${copy.storeNote}` : ""}
-              </p>
+            </div>
+            <p className="ai-install-note"><span className="ai-version">{extensionVersion}</span> {copy.installNote}</p>
+          </div>
+          <figure className="ai-hero-figure">
+            <img src={images.result} alt={copy.resultAlt} width="1120" height="696" fetchPriority="high" />
+            <figcaption>{copy.resultNote}</figcaption>
+          </figure>
+        </section>
+
+        <section className="ai-wrap ai-section" id="how-it-works" aria-labelledby="ai-workflow-heading">
+          <h2 id="ai-workflow-heading">{copy.workflow.title}</h2>
+          <ol className="ai-workflow">
+            {copy.workflow.steps.map((step, i) => (
+              <li key={step.title} className="ai-step">
+                <div className="ai-step-image">
+                  <img {...steps[i]} alt={step.alt} loading="lazy" />
+                </div>
+                <div className="ai-step-text">
+                  <span className="ai-step-number" aria-hidden="true">{i + 1}</span>
+                  <div><h3>{step.title}</h3><p>{step.body}</p></div>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="ai-wrap ai-section ai-split" id="privacy" aria-labelledby="ai-privacy-heading">
+          <div>
+            <ShieldCheck className="ai-privacy-icon" size={28} aria-hidden="true" />
+            <h2 id="ai-privacy-heading">{copy.privacy.title}</h2>
+          </div>
+          <div className="ai-privacy-content">
+            <p>{copy.privacy.lead}</p>
+            <ul>{copy.privacy.bullets.map((line) => <li key={line}>{line}</li>)}</ul>
+            <a className="ai-text-link" href={privacyPolicy} rel="noreferrer" target="_blank">
+              {copy.privacy.policy}<ArrowUpRight size={15} aria-hidden="true" />
+            </a>
+          </div>
+        </section>
+
+        <section className="ai-wrap ai-section ai-split ai-install" id="installation" aria-labelledby="ai-install-heading">
+          <div>
+            <h2 id="ai-install-heading">{copy.install.title}</h2>
+            <div className="ai-install-action">
+              <DownloadButton label={copy.download} />
+              <p className="ai-install-note">{zipName}</p>
             </div>
           </div>
-          <div className="lg:col-span-2">
-            <ResultPreview title={copy.previewTitle} />
+          <div className="ai-install-guide">
+            <ol>{copy.install.steps.map((step) => <li key={step}>{step}</li>)}</ol>
+            <p>{copy.install.update}</p>
           </div>
         </section>
 
-        <section className="grid gap-8 border-t border-line pt-10 md:grid-cols-3" aria-label={copy.installLabel}>
-          {steps.map((step, index) => (
-            <article key={step.title}>
-              <p className="text-sm font-bold text-stamp">{String(index + 1).padStart(2, "0")}</p>
-              <h2 className="mt-2 text-xl font-bold text-ink">{step.title}</h2>
-              <p className="mt-2 leading-relaxed text-muted">{step.text}</p>
-            </article>
-          ))}
-        </section>
-
-        <section className="grid gap-10 border-t border-line pt-10 lg:grid-cols-2">
-          <div>
-            <h2 className="text-3xl font-bold text-ink">{copy.howTitle}</h2>
-            <ol className="mt-5 flex list-decimal flex-col gap-3 pl-5 leading-relaxed">
-              {how.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ol>
-          </div>
-          <div className="border border-line p-6">
-            <h2 className="text-xl font-bold text-ink">{copy.limitsTitle}</h2>
-            <ul className="mt-5 flex flex-col gap-5">
-              {copy.limits.map((limit, index) => (
-                <Limit key={limit.title} icon={icons[index]} title={limit.title} text={limit.text} />
-              ))}
-            </ul>
+        <section className="ai-wrap ai-section ai-split" aria-labelledby="ai-faq-heading">
+          <h2 id="ai-faq-heading">{copy.faq.title}</h2>
+          <div className="ai-faq">
+            {copy.faq.items.map(({ title, body }) => (
+              <details key={title}><summary>{title}</summary><p>{body}</p></details>
+            ))}
           </div>
         </section>
-
-        <footer className="border-t border-line pt-6 text-sm">
-          <a
-            href="https://khomichenko.com/privacy-policy/#page-to-pdf"
-            target="_blank"
-            rel="noreferrer"
-            className="text-stamp no-underline"
-          >
-            Privacy policy
-          </a>
-          <p className="mt-3 max-w-3xl leading-relaxed text-muted">{copy.privacyNote}</p>
-        </footer>
       </main>
+
+      <footer className="ai-footer">
+        <div className="ai-wrap">
+          <div className="ai-brand"><img src="/brand/icon32.png" width="26" height="26" alt="" />Page to AI</div>
+          <a href="https://khomichenko.com/" target="_blank" rel="noreferrer">{copy.footer}</a>
+        </div>
+      </footer>
     </div>
-  );
-}
-
-function LanguageSwitch({ lang }: { lang: "en" | "uk" }) {
-  const on = "text-sm font-bold text-ink no-underline";
-  const off = "text-sm font-bold text-stamp no-underline";
-  return (
-    <nav aria-label={lang === "uk" ? "Мова" : "Language"} className="flex items-center gap-2">
-      {lang === "en" ? (
-        <span className={on} aria-current="page">
-          EN
-        </span>
-      ) : (
-        <Link to="/" hrefLang="en" className={off}>
-          EN
-        </Link>
-      )}
-      <span className="text-muted" aria-hidden="true">
-        |
-      </span>
-      {lang === "uk" ? (
-        <span className={on} aria-current="page">
-          UK
-        </span>
-      ) : (
-        <Link to="/uk" hrefLang="uk" className={off}>
-          UK
-        </Link>
-      )}
-    </nav>
-  );
-}
-
-function ResultPreview({ title }: { title: string }) {
-  return (
-    <img
-      src="/brand/dashboard-preview.png"
-      alt={title}
-      width={800}
-      height={400}
-      className="w-full border border-line"
-    />
-  );
-}
-
-function Limit({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
-  return (
-    <li className="flex gap-3">
-      <span className="mt-0.5 text-stamp">{icon}</span>
-      <span>
-        <span className="block font-bold text-ink">{title}</span>
-        <span className="mt-1 block leading-relaxed text-muted">{text}</span>
-      </span>
-    </li>
   );
 }

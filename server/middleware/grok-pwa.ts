@@ -96,7 +96,8 @@ export default async function grokPwaMiddleware(
     });
   }
 
-  if (!isDocumentPath(path)) return next();
+  // The landing owns both language variants of its social metadata.
+  if (!isDocumentPath(path) || path === "/" || path === "/uk" || path === "/uk/") return next();
 
   const result = await next();
   if (

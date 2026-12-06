@@ -8,6 +8,7 @@ import { landingContent } from "../src/components/page-to-ai-copy.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = path.join(root, "src/assets/page-to-ai");
+const manifest = JSON.parse(await fs.readFile(path.join(root, "extension/manifest.json")));
 const fixture = await fs.readFile(path.join(root, "tests/fixtures/landing-dashboard.html"));
 const server = http.createServer((req, res) => {
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
@@ -55,7 +56,17 @@ async function showcase(lang) {
       return { left: box.left, top: box.top, width: box.width, height: node.naturalHeight };
     });
     assert.ok(image.height > 680, "Expected a full-page result");
-    assert.equal(await result.evaluate(() => chrome.i18n.getUILanguage()).then((value) => value.startsWith(lang)), true);
+    const build = await result.evaluate(() => ({
+      locale: chrome.i18n.getUILanguage(),
+      version: chrome.runtime.getManifest().version,
+      name: chrome.runtime.getManifest().name,
+      title: document.title,
+    }));
+    assert.ok(build.locale.startsWith(lang));
+    assert.equal(build.version, manifest.version);
+    assert.equal(build.name, manifest.name);
+    assert.match(build.title, /^Page to AI/);
+    console.log(JSON.stringify(build));
     await screenshot(result, `result-${lang}`, { x: 0, y: 0, width: 1120, height: 696 });
 
     await result.click("#crop");
@@ -74,12 +85,13 @@ async function showcase(lang) {
     await result.click("#redact");
     const redactBox = await result.$eval("#shot", (node) => {
       const box = node.getBoundingClientRect();
-      return { left: box.left, top: box.top };
+      return { left: box.left, top: box.top, width: box.width };
     });
-    await result.mouse.move(redactBox.left + 948, redactBox.top + 18);
+    await result.mouse.move(redactBox.left + redactBox.width * 0.87, redactBox.top + 18);
     await result.mouse.down();
-    await result.mouse.move(redactBox.left + 1090, redactBox.top + 46, { steps: 6 });
+    await result.mouse.move(redactBox.left + redactBox.width * 0.985, redactBox.top + 46, { steps: 6 });
     await result.mouse.up();
+    await result.waitForSelector("#redact-apply:not(:disabled)");
     await result.click("#redact-apply");
     await result.waitForSelector("#copy:not(:disabled)");
     const origin = `chrome-extension://${id}`;

@@ -1,55 +1,48 @@
-import { spawnSync } from "node:child_process";
-import fs from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { zipSync } from "fflate";
 
-const root = path.resolve("extension");
-const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
-const pub = path.resolve("public");
-fs.mkdirSync(pub, { recursive: true });
+const repo = fileURLToPath(new URL("../", import.meta.url));
 
-const unpacked = path.join(pub, "page-to-pdf.zip");
-const store = path.join(pub, `page-to-pdf-${manifest.version}-cws.zip`);
-const skipInStore = new Set(["README.txt"]);
-
-function files(dir, base = "") {
-  const out = [];
-  for (const name of fs.readdirSync(dir)) {
-    const full = path.join(dir, name);
-    const rel = base ? `${base}/${name}` : name;
-    if (fs.statSync(full).isDirectory()) out.push(...files(full, rel));
-    else out.push(rel);
+export function packExtension({ root = repo, store = false } = {}) {
+  const directory = path.join(root, "extension");
+  const read = (file) => readFileSync(path.join(directory, file));
+  const manifest = JSON.parse(read("manifest.json"));
+  if (!/^\d+(\.\d+){2,3}$/.test(manifest.version) || manifest.version_name !== manifest.version) {
+    throw new Error("The release name and Chrome manifest version must match");
   }
-  return out;
+
+  const locales = readdirSync(path.join(directory, "_locales"), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => `_locales/${entry.name}/messages.json`);
+  for (const file of locales) {
+    if (JSON.parse(read(file)).appName?.message !== manifest.name) {
+      throw new Error(`The product name differs in ${file}`);
+    }
+  }
+  const runtime = readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.(js|css|html)$/.test(entry.name))
+    .map((entry) => entry.name);
+  const files = new Set(["manifest.json", ...runtime, ...locales,
+    ...Object.values(manifest.icons), ...Object.values(manifest.action.default_icon)]);
+  if (!store) files.add("README.txt");
+  const prefix = store ? "" : "page-to-pdf/";
+  const entries = Object.fromEntries([...files].sort().map((file) => [prefix + file, read(file)]));
+  const bytes = Buffer.from(zipSync(entries, { level: 9, mtime: new Date(2000, 0, 1) }));
+  const name = `page-to-ai-${manifest.version}${store ? "-cws" : ""}.zip`;
+  return { bytes, name, manifest };
 }
 
-const list = files(root);
-for (const name of fs.readdirSync(pub)) {
-  if (/^page-to-pdf-.+-cws\.zip$/.test(name) && name !== path.basename(store)) {
-    fs.rmSync(path.join(pub, name));
-  }
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const store = args[0] === "--store";
+  const directory = path.resolve(args[store ? 1 : 0] || "artifacts");
+  const { bytes, name } = packExtension({ store });
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(path.join(directory, name), bytes);
+  const checksum = createHash("sha256").update(bytes).digest("hex");
+  writeFileSync(path.join(directory, `${name}.sha256`), `${checksum}  ${name}\n`);
+  console.log(`${checksum}  ${path.join(directory, name)}`);
 }
-const script = `
-import os, sys, zipfile
-root, unpacked, store = sys.argv[1:4]
-skip = set(sys.argv[4].split(",")) if sys.argv[4] else set()
-files = sys.argv[5:]
-for path in (unpacked, store):
-    if os.path.exists(path):
-        os.remove(path)
-with zipfile.ZipFile(unpacked, "w", zipfile.ZIP_DEFLATED) as whole, zipfile.ZipFile(store, "w", zipfile.ZIP_DEFLATED) as cws:
-    for rel in files:
-        full = os.path.join(root, rel)
-        whole.write(full, "page-to-pdf/" + rel.replace("\\\\", "/"))
-        if rel.replace("\\\\", "/") not in skip:
-            cws.write(full, rel.replace("\\\\", "/"))
-print(unpacked)
-print(store)
-`;
-const result = spawnSync("python3", ["-c", script, root, unpacked, store, [...skipInStore].join(","), ...list], {
-  encoding: "utf8",
-});
-if (result.status !== 0) {
-  process.stderr.write(result.stderr || "");
-  process.exit(result.status || 1);
-}
-process.stdout.write(result.stdout || "");

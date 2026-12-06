@@ -1,10 +1,10 @@
-# Page to PDF — brand
+# Page to AI — brand
 
-Visual identity for **Page to PDF — Full Page Screenshot**. **Page to AI — Full Page Screenshot** is the proposed name shown only in the development landing preview. The Product Owner must approve the final name before the public extension branding changes.
+The approved product name is **Page to AI — Full Page Screenshot & PDF**. Use **Page to AI** as the short name in the interface and **From webpage to AI in seconds.** as the tagline.
 
 Design concept: **Full Page**. Corporate, minimal, professional. Same system as Breaklock and the type on [khomichenko.com](https://khomichenko.com/): white canvas, one blue accent, Roboto, 3px corners, no decoration that is not the product.
 
-Positioning: **From webpage to AI in seconds.** Present the tool as a fast, local way to capture a readable page and hand it off to the AI assistant the user chooses. See [PRODUCT.md](PRODUCT.md) for the approved scope. Public naming, identity, repository, and URLs stay in place pending Product Owner approval.
+Positioning: **From webpage to AI in seconds.** Present the tool as a fast, local way to capture a readable page and hand it off to the AI assistant the user chooses. See [PRODUCT.md](PRODUCT.md) for the approved scope. The extension identity, repository, and production URL stay in place. Publish the approved name after the release gate.
 
 ## Do not change the approved graphics
 
@@ -29,7 +29,7 @@ The earlier green `#1F4D3A` and the interim blue `#5B79FF` are retired. Use the 
 
 Match khomichenko.com: **Roboto** at 400, 500, and 700, then Arial, then sans-serif.
 
-- The public landing loads Roboto from Google Fonts. The development preview uses local Latin and Cyrillic Roboto WOFF2 subsets so the preview can render offline.
+- The landing uses local Latin and Cyrillic Roboto WOFF2 subsets.
 - The extension result page does not call the network for fonts. It uses `Roboto, Arial, sans-serif` so it still works offline.
 - Headings and buttons are 700. Body line-height is about 1.7.
 - Buttons are uppercase with slight letter-spacing.
@@ -42,7 +42,7 @@ Match khomichenko.com: **Roboto** at 400, 500, and 700, then Arial, then sans-se
 - Redact sits beside Crop as an outlined editing action. Redaction areas are opaque black so they match the exported pixels. The result view keeps the note about the local original visible while a redacted image is active.
 - Zoom & Fit uses compact outlined controls in the metadata row. The same controls move into the temporary editing bar during Crop and Redact.
 - Panels and the result image use a 1px `#DCE1EA` border. No large shadows, no pills (`border-radius: 999px`).
-- The development landing uses a split hero with the actual result tab, three visual workflow steps, ample page padding, and sections separated by thin borders.
+- The landing uses a split hero with the actual result tab, three visual workflow steps, ample page padding, and sections separated by thin borders.
 - During capture, a white full-screen notice stays still in the browser top layer (a modal dialog), so page scroll and the moving cursor cannot carry it away. English only, centered: “Screenshot in progress”, then “Do not move the mouse. Do not scroll, click, or switch tabs.”, then the part number and a progress bar. Accent card, white type, 3px radius. It is hidden only for the instant of each shot. Do not change how slices are taken.
 - Do not add a “Available in Chrome Web Store” badge, or any store badge, before the listing is actually published.
 
@@ -58,16 +58,16 @@ Approved originals also live together at `public/brand/` so the site and later p
 | Store and extension, 128 | `extension/icons/icon128.png` |
 | Store listing icon | `store-assets/icon-128.png` |
 | Store promo, 440×280, no reliance on a redesign | `store-assets/promo-small-440x280.png` |
-| Existing public landing illustration | `public/brand/dashboard-preview.png` |
+| Approved dashboard illustration | `public/brand/dashboard-preview.png` |
 | Scalable icon, promo, and dashboard | `public/brand/*.svg` |
 
-`extension/manifest.json` points `action.default_icon` and `icons` at `extension/icons/`. The result page shows `icons/icon32.png`. The landing illustration is `/brand/dashboard-preview.png`. The site icon is `/brand/icon32.png` and `/brand/icon32.svg`.
+`extension/manifest.json` points `action.default_icon` and `icons` at `extension/icons/`. The result page shows `icons/icon32.png`. The release landing shows real result screenshots. The site icon is `/brand/icon32.png` and `/brand/icon32.svg`.
 
-`public/og.png` stays with the existing public site. The development landing uses separate 1,200 × 630 English and Ukrainian share cards built from the approved icon and actual extension screenshots. Preview images live in `src/assets/page-to-ai/`.
+`public/og.png` stays with the existing public site. The landing uses separate 1,200 × 630 English and Ukrainian share cards built from the approved icon and actual extension screenshots. Preview images live in `src/assets/page-to-ai/`.
 
 ## Product rules that stay with the brand
 
-- The extension manifest name stays exactly `Page to PDF — Full Page Screenshot` pending Product Owner approval.
+- The extension manifest and both Chrome locale files use `Page to AI — Full Page Screenshot & PDF`.
 - This is a visual capture of a page the person already has open. It is not a data export, not a login bypass, and not a built-in chat with an AI.
 - Permissions stay `debugger` and `activeTab`. `debugger` is required to scroll and stitch the page; there is no fallback without it. `activeTab` applies only to the tab where the icon was clicked, and only for that gesture. There is no `alarms` permission and no host permission.
 - Do not publish to the Chrome Web Store from a design change.

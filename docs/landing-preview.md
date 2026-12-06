@@ -1,19 +1,21 @@
-# Page to AI development landing preview
+# Page to AI release candidate and staging
 
-**Page to AI — Full Page Screenshot** is the proposed name for Product Owner review. The Chrome manifest and public landing continue to identify the extension as **Page to PDF — Full Page Screenshot**. The repository and production URLs remain the same.
+The approved identity is **Page to AI — Full Page Screenshot & PDF**. The English landing lives at `/` and the Ukrainian page at `/uk`. Both canonical URLs use `https://page-to-pdf-screenshot.vercel.app/`. Localized social cards use the approved icon and screenshots captured from the candidate in Chrome.
 
-## Local review
+## Review the production build locally
 
-Run `npm run preview:landing` and visit `http://localhost:3000/` for English and `http://localhost:3000/uk` for Ukrainian. The proposal and ZIP endpoint are available from the development server. The production build uses the existing landing routes, share image, and downloads. Both preview pages request exclusion from search indexing. Their canonical links and language alternatives use the existing public URLs. Local social cards default to the preview origin on port 3000. Set `VITE_PAGE_TO_AI_PREVIEW_ORIGIN` to the actual origin when reviewing on another private host.
+Run `npm run build` and then `npm run preview -- --host 127.0.0.1 --port 3002`. Open `http://127.0.0.1:3002/` or `http://127.0.0.1:3002/uk`. This serves the Vercel production output under `.vercel/output/`. Use the website’s display and download together when reviewing the candidate.
 
-The result screenshots are from an unpacked build in desktop Chrome, using the synthetic Northstar dashboard fixture. The workflow shows a real capture, Crop selection, and Copy confirmation after redaction. The approved icon is reused as-is. Run `CHROME_PATH=/path/to/chrome node scripts/capture-landing-assets.mjs` to recapture the images and social cards.
+Run `CHROME_PATH=/path/to/chrome node scripts/verify-page-to-ai-build.mjs <output-directory>` against that server. It verifies the production HTML and localized social images, keyboard controls, desktop and mobile layout, download integrity, and unpacked Chrome installation. Set `PAGE_TO_AI_UPGRADE_ZIP` to the previous manual ZIP to verify an update in the same unpacked folder. Use `CHROME_PATH=/path/to/chrome node scripts/capture-landing-assets.mjs` to reproduce the website imagery.
 
-## Development ZIP
+## Installation ZIP
 
-The preview reads `version_name` from `extension/manifest.json`. Its download endpoint packages the extension from the same directory and derives the filename from the same version. It is available in Vite’s development server only. To create an identical standalone archive and SHA-256 file, run `npm run pack:extension:dev -- <output-directory>`. Packaging uses Python 3 and includes runtime files, icons, localized strings, and the manifest. Extract the ZIP and select the `page-to-pdf` folder with **Load unpacked** in `chrome://extensions`.
+The landing and ZIP builder read the release version from `extension/manifest.json`. The build generates a static `downloads/page-to-ai-<version>.zip` and a byte-identical `page-to-pdf.zip` compatibility URL. ZIP generation runs at build time on Node. The website serves the result as a static asset. The historical files under `public/` retain their bytes in Git.
 
-The development archive is for manual Chrome installation. A Chrome Web Store submission build is a separate release artifact and requires its own approval.
+Run `npm run pack:extension -- <output-directory>` to produce the same manual archive with its SHA-256 file. The extract folder remains `page-to-pdf` so existing unpacked users can replace the files at their original path and reload the same extension in Chrome. This preserves the existing extension ID and its local storage. A separate unpack path can create a different Chrome ID.
 
-## Verification
+## Release handoff
 
-With the preview running, execute `CHROME_PATH=/path/to/chrome node scripts/verify-page-to-ai-preview.mjs <output-directory>`. This checks both languages across six viewport widths, the headings, crawl metadata, keyboard navigation, FAQ, matching download and manifest versions, the unpacked installation, and browser errors. It captures desktop and mobile review images. Run the existing extension suite against the extracted folder to verify capture and export behavior.
+The Product Studio QA gate governs production promotion, download replacement, and any Chrome Web Store submission. Prepare a separate Store-format archive for formal QA with `npm run pack:extension -- --store artifacts`. After a production build, the repository gate `CHROME_PATH=/path/to/chrome npm run test:release` compares both website archive URLs and the Store archive with the current source, then runs the required browser cases. The formal gate and external policy publication remain release-owner actions.
+
+The landing and result tab reference the existing policy URL. Review the [policy update draft](privacy-policy-draft.md) and retain the existing section anchor for users of previous extension versions.

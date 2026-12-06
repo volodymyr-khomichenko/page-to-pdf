@@ -84,7 +84,7 @@ function serveGrokPwa(middlewares) {
  * content-encoded: under `vite preview` the compression middleware can hand
  * this wrapper gzipped bytes, which must pass through untouched.
  */
-function wrapHtmlResponses(middlewares, cwd) {
+function wrapHtmlResponses(middlewares, cwd, ownedHeadPaths) {
   middlewares.use((req, res, next) => {
     const rawUrl = req.url ?? "";
     const pathOnly = rawUrl.split("?", 1)[0] ?? "";
@@ -93,7 +93,8 @@ function wrapHtmlResponses(middlewares, cwd) {
       method === "GET" &&
       String(req.headers.accept ?? "").includes("text/html") &&
       !isInstallQuery(rawUrl) &&
-      isDocumentPath(pathOnly);
+      isDocumentPath(pathOnly) &&
+      !ownedHeadPaths.includes(pathOnly.replace(/\/$/, "") || "/");
     if (!looksLikeDocument) {
       next();
       return;
@@ -151,7 +152,7 @@ function wrapHtmlResponses(middlewares, cwd) {
   });
 }
 
-export function grokPwaPlugin() {
+export function grokPwaPlugin({ ownedHeadPaths = [] } = {}) {
   let root = process.cwd();
   return {
     name: "app-builder:grok-pwa",
@@ -175,7 +176,7 @@ export function grokPwaPlugin() {
       // Registered directly (not in a returned post-hook) so both run BEFORE
       // TanStack Start's SSR middleware, like the auth-popup plugin.
       serveGrokPwa(server.middlewares);
-      wrapHtmlResponses(server.middlewares, root);
+      wrapHtmlResponses(server.middlewares, root, ownedHeadPaths);
     },
     configurePreviewServer(server) {
       serveGrokPwa(server.middlewares);
@@ -183,7 +184,7 @@ export function grokPwaPlugin() {
       // the post-hooks, and the injector must wrap AFTER compression so it
       // sees plaintext HTML (compression then compresses the injected output).
       return () => {
-        wrapHtmlResponses(server.middlewares, root);
+        wrapHtmlResponses(server.middlewares, root, ownedHeadPaths);
       };
     },
   };

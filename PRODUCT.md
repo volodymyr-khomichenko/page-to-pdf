@@ -1,14 +1,14 @@
-# Page to PDF — Full Page Screenshot
+# Page to AI — Full Page Screenshot & PDF
 
 **Product promise:** From webpage to AI in seconds.
 
 **Stage:** Active Development, before Feature Freeze.
 
-Page to PDF helps people who regularly use AI bring a readable visual record of an open webpage into the assistant they choose. The shortest path is to capture the page, copy its PNG, and paste it into a chat. The development landing page presents the proposed name **Page to AI — Full Page Screenshot** for Product Owner review. The public extension is **Page to PDF — Full Page Screenshot**. The published extension, approved logo, repository, and production URLs retain their current identity pending approval.
+Page to AI helps people bring a readable record of an open webpage into the assistant they choose. The shortest path is to capture the page, copy its PNG, and paste it into a chat. The approved product name is **Page to AI — Full Page Screenshot & PDF**. The repository, extension identity, and production URL remain the same.
 
-## Development landing page
+## Landing and distribution
 
-The English and Ukrainian preview leads with the capture, prepare, and share workflow. It shows the actual Chrome result interface using synthetic dashboard data. The preview offers the current development build as a ZIP for manual installation in desktop Chrome. Store availability, a final rename, and production publication require separate approval. See [development preview and packaging](docs/landing-preview.md).
+The English and Ukrainian pages show Capture → Prepare → Share with actual Chrome screenshots from a synthetic dashboard. The desktop Chrome ZIP and landing version come from the same Chrome manifest. Existing unpacked users can update in their original folder. Production rollout follows Product Studio’s release QA gate. See [release candidate and staging](docs/landing-preview.md).
 
 ## Who it is for
 

@@ -7,10 +7,10 @@ import path from "node:path";
 import puppeteer from "puppeteer-core";
 import manifest from "../extension/manifest.json" with { type: "json" };
 
-const origin = new URL(process.env.PREVIEW_ORIGIN || "http://localhost:3000");
+const origin = new URL(process.env.PREVIEW_ORIGIN || "http://127.0.0.1:3002");
 const output = path.resolve(process.argv[2] || "artifacts");
 const scratch = await fs.mkdtemp(path.join(os.tmpdir(), "ptp-preview-"));
-const expectedName = `page-to-pdf-${manifest.version_name}.zip`;
+const expectedName = `page-to-ai-${manifest.version_name}.zip`;
 const production = "https://page-to-pdf-screenshot.vercel.app";
 await fs.mkdir(output, { recursive: true });
 const browser = await puppeteer.launch({
@@ -35,15 +35,15 @@ try {
   const report = { chrome: await browser.version(), version: manifest.version_name, viewports: [], firstView: {} };
   const privacyLink = `https://khomichenko.com/privacy-policy/#page-to-pdf`;
   for (const [lang, route, title, label] of [
-    ["en", "/", /Page to AI — Full Page Screenshot/, "Download Chrome Extension"],
-    ["uk", "/uk", /Page to AI — знімок усієї сторінки/, "Завантажити розширення Chrome"],
+    ["en", "/", /Page to AI — Full Page Screenshot & PDF/, "Download for Chrome"],
+    ["uk", "/uk", /Page to AI — Full Page Screenshot & PDF \| Знімок сторінки/, "Завантажити для Chrome"],
   ]) {
     const url = new URL(route, origin);
     const response = await fetch(url, { headers: { accept: "text/html" } });
     const serverHtml = await response.text();
     assert.equal(response.status, 200);
     assert.match(serverHtml, /<meta property="og:site_name" content="Page to AI"/);
-    assert.match(serverHtml, lang === "en" ? /social-en\.jpg/ : /social-uk\.jpg/);
+    assert.match(serverHtml, lang === "en" ? /social-en[^"]*\.jpg/ : /social-uk[^"]*\.jpg/);
     assert.doesNotMatch(serverHtml, /grok-app-builder\/extensions\.js/);
     await page.goto(url.href, { waitUntil: "networkidle0" });
     const metadata = await page.evaluate(() => ({
@@ -52,7 +52,7 @@ try {
       description: document.querySelector("meta[name='description']").content,
       canonical: document.querySelector("link[rel='canonical']").href,
       alternates: Array.from(document.querySelectorAll("link[rel='alternate'][hreflang]"), (link) => [link.hreflang, link.href]),
-      robots: document.querySelector("meta[name='robots']").content,
+      robots: document.querySelector("meta[name='robots']")?.content ?? "",
       og: Array.from(document.querySelectorAll("meta[property='og:image']"), (meta) => meta.content),
       socialSize: ["width", "height"].map((attr) => document.querySelector(`meta[property='og:image:${attr}']`).content),
       headings: document.querySelectorAll("h1").length,
@@ -62,6 +62,7 @@ try {
       })),
     }));
     assert.equal(metadata.lang, lang);
+    assert.ok(metadata.title.startsWith(manifest.name));
     assert.match(metadata.title, title);
     report.firstView[lang] = await page.evaluate(async () => {
       await document.fonts.ready;
@@ -81,21 +82,23 @@ try {
     assert.ok(metadata.description.length >= 80);
     assert.equal(metadata.canonical, production + route);
     assert.deepEqual(metadata.alternates, [["en", production + "/"], ["uk", production + "/uk"], ["x-default", production + "/"]]);
-    assert.equal(metadata.robots, "noindex, nofollow");
+    assert.doesNotMatch(metadata.robots, /noindex/i);
     assert.equal(metadata.og.length, 1);
     assert.deepEqual(metadata.socialSize, ["1200", "630"]);
-    const og = await fetch(metadata.og[0]);
+    assert.equal(new URL(metadata.og[0]).origin, production);
+    const localCard = new URL(new URL(metadata.og[0]).pathname, origin).href;
+    const og = await fetch(localCard);
     assert.equal(og.status, 200);
     const socialSize = await page.evaluate(async (src) => {
       const photo = new Image();
       photo.src = src;
       await photo.decode();
       return [photo.naturalWidth, photo.naturalHeight];
-    }, metadata.og[0]);
+    }, localCard);
     assert.deepEqual(socialSize, [1200, 630]);
     assert.equal(metadata.headings, 1);
-    assert.equal(metadata.sections, 6);
-    assert.deepEqual(metadata.downloads, Array(2).fill({ label, file: expectedName, path: "/__page-to-ai/download" }));
+    assert.equal(metadata.sections, 4);
+    assert.deepEqual(metadata.downloads, Array(2).fill({ label, file: expectedName, path: `/downloads/${expectedName}` }));
     assert.equal(await page.$eval(".ai-version", (node) => node.textContent), manifest.version_name);
 
     for (const width of [320, 390, 768, 1024, 1440, 1920]) {
@@ -138,14 +141,14 @@ try {
     assert.equal(new URL(page.url()).hash, "#main");
     await page.click(".ai-hero a[href='#how-it-works']");
     assert.equal(new URL(page.url()).hash, "#how-it-works");
-    for (const section of ["features", "privacy"]) {
+    for (const section of ["privacy", "installation"]) {
       await page.click(`a[href="#${section}"]`);
       assert.equal(new URL(page.url()).hash, `#${section}`);
     }
     assert.equal(await page.$eval(`a[href="${privacyLink}"]`, (anchor) => anchor.target), "_blank");
     assert.equal(await page.$eval(".ai-footer a", (anchor) => anchor.href), "https://khomichenko.com/");
     const faqs = await page.$$(".ai-faq summary");
-    assert.equal(faqs.length, 8);
+    assert.equal(faqs.length, 4);
     for (const faq of faqs) {
       await faq.focus();
       await page.keyboard.press("Enter");
@@ -159,6 +162,7 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.lang), lang === "en" ? "uk" : "en");
   }
 
+  console.log("Verified both landing pages and their navigation.");
   await browser.defaultBrowserContext().setDownloadBehavior({ policy: "allow", downloadPath: scratch });
   await page.click("a[download]");
   const downloaded = path.join(scratch, expectedName);
@@ -167,8 +171,11 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   const bytes = await fs.readFile(downloaded);
-  const { bytes: developmentZip } = (await import("./dev-extension-package.mjs")).packDevelopmentExtension();
-  assert.deepEqual(bytes, developmentZip);
+  const { bytes: expectedZip } = (await import("./pack-extension.mjs")).packExtension();
+  assert.deepEqual(bytes, expectedZip);
+  const alias = await fetch(new URL("/page-to-pdf.zip", origin));
+  assert.equal(alias.status, 200);
+  assert.deepEqual(Buffer.from(await alias.arrayBuffer()), bytes);
   execFileSync("unzip", ["-tq", downloaded]);
   execFileSync("unzip", ["-q", downloaded, "-d", scratch]);
   const folder = path.join(scratch, "page-to-pdf");
@@ -177,7 +184,61 @@ try {
   const id = await browser.installExtension(folder);
   const workerTarget = await browser.waitForTarget((target) => target.type() === "service_worker" && target.url().includes(id));
   const worker = await workerTarget.worker();
-  assert.equal(await worker.evaluate(() => chrome.runtime.getManifest().version_name), manifest.version_name);
+  assert.deepEqual(await worker.evaluate(() => {
+    const { version, name } = chrome.runtime.getManifest();
+    return { version, name };
+  }), { version: manifest.version_name, name: manifest.name });
+  console.log("Installed the downloaded candidate in Chrome.");
+  if (process.env.PAGE_TO_AI_UPGRADE_ZIP) {
+    const upgradePath = path.join(scratch, "previous");
+    await fs.mkdir(upgradePath);
+    execFileSync("unzip", ["-q", process.env.PAGE_TO_AI_UPGRADE_ZIP, "-d", upgradePath]);
+    const existingFolder = path.join(upgradePath, "page-to-pdf");
+    const existingId = await browser.installExtension(existingFolder);
+    const oldTarget = await browser.waitForTarget((target) => target.type() === "service_worker" && target.url().includes(existingId));
+    const oldWorker = await oldTarget.worker();
+    const before = await oldWorker.evaluate(() => chrome.runtime.getManifest().version_name);
+    const result = await browser.newPage();
+    const extensionOrigin = `chrome-extension://${existingId}`;
+    await result.goto(`${extensionOrigin}/result.html`);
+    await result.evaluate(async () => {
+      const { putShot } = await import(chrome.runtime.getURL("idb.js"));
+      const canvas = new OffscreenCanvas(36, 24);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#2449d8";
+      ctx.fillRect(0, 0, 36, 24);
+      await putShot("upgrade-evidence", { blob: await canvas.convertToBlob(), title: "Saved before update", created: Date.now() });
+    });
+    console.log(`Stored an image with ${before} before replacing the unpacked files.`);
+    await fs.cp(folder, existingFolder, { recursive: true, force: true });
+    const manager = await browser.newPage();
+    await manager.goto("chrome://extensions");
+    await manager.waitForFunction((id) =>
+      document.querySelector("extensions-manager")?.shadowRoot.querySelector("extensions-item-list")
+        ?.shadowRoot.getElementById(id), {}, existingId);
+    await manager.evaluate((id) => {
+      const root = document.querySelector("extensions-manager").shadowRoot;
+      const toggle = root.querySelector("extensions-toolbar").shadowRoot.getElementById("devMode");
+      if (!toggle.checked) toggle.click();
+      const card = root.querySelector("extensions-item-list").shadowRoot.getElementById(id);
+      card.shadowRoot.getElementById("dev-reload-button").click();
+    }, existingId);
+    await manager.waitForFunction(({ id, version }) => {
+      const root = document.querySelector("extensions-manager")?.shadowRoot;
+      const card = root?.querySelector("extensions-item-list")?.shadowRoot.getElementById(id);
+      return card?.shadowRoot.getElementById("version")?.textContent.trim() === version;
+    }, {}, { id: existingId, version: manifest.version });
+    const updatedResult = await browser.newPage();
+    await updatedResult.goto(`${extensionOrigin}/result.html?id=upgrade-evidence`);
+    const updated = await updatedResult.evaluate(() => ({
+      id: chrome.runtime.id, name: chrome.runtime.getManifest().name, version: chrome.runtime.getManifest().version,
+    }));
+    assert.deepEqual(updated, { id: existingId, name: manifest.name, version: manifest.version });
+    await updatedResult.waitForSelector("#copy:not(:disabled)");
+    assert.match(await updatedResult.title(), /^Page to AI/);
+    assert.match(await updatedResult.$eval("#meta", (node) => node.textContent), /Saved before update · 36 × 24/);
+    report.upgrade = { before, after: manifest.version, sameId: true, savedScreenshotRetained: true };
+  }
   assert.deepEqual(browserErrors, []);
   report.archive = { filename: expectedName, sizeBytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), loadedUnpacked: true };
   report.browserErrors = browserErrors;

@@ -1,26 +1,34 @@
-Page to PDF — Full Page Screenshot
-Знімає сторінку, на яку ви вже увійшли — кабінет, аналітику, адмінку — у PNG або PDF, щоб дати файл в AI.
+Page to AI — Full Page Screenshot & PDF
+From webpage to AI in seconds.
 
-1. Розпакуйте цей архів.
-2. Відкрийте chrome://extensions
-3. Увімкніть «Режим розробника».
-4. Натисніть «Завантажити розпаковане» і виберіть цю папку.
-5. Відкрийте сторінку, на яку ви вже увійшли (кабінет, аналітика, адмінка)
-   і натисніть іконку Page to PDF (або Alt+Shift+Y).
+Install on desktop Chrome
+1. Extract the ZIP and open chrome://extensions.
+2. Turn on Developer mode and choose Load unpacked.
+3. Select the extracted page-to-pdf folder.
+4. Click the Page to AI icon to capture a page you can already open.
+   The default shortcut is Alt+Shift+Y.
 
-Під час зйомки Chrome на мить пише, що сторінку налагоджують. Це очікувано.
-Дозвіл debugger потрібен, щоб прокрутити сторінку і зібрати її повністю.
-Без debugger знімок не робиться. activeTab стосується лише вкладки, на якій
-ви натиснули іконку. Дозволу alarms немає.
+Updating an existing unpacked installation
+Keep the same installation folder. Copy the extracted files into it, then use
+Reload on chrome://extensions. This keeps Chrome's existing extension ID and
+local screenshots. Install into a new folder only for a separate copy.
 
-У новій вкладці натисніть «Копіювати» в групі PNG і вставте зображення
-у вибраний чат із ШІ через Ctrl+V або Cmd+V на macOS. Можна також завантажити
-PNG, PDF однією сторінкою або PDF на аркушах A4. Розширення обробляє знімок локально.
-«Умістити», «100%», «−» і «+» змінюють лише масштаб перегляду.
-«Обрізати» залишає виділену область для копіювання та експорту. «Скинути
-обрізання» відновлює оригінал. Обрізання діє лише в поточній вкладці.
-«Приховати» зафарбовує виділені області чорним у знімку та файлах експорту.
-Оригінал залишається в браузері. Щоб знову показати його після приховування,
-потрібно підтвердити відновлення оригіналу.
-Внутрішній скрол видимої панелі теж знімається. Дуже довгі сторінки
-обмежуються по висоті, і про це є примітка. Не знімає системні сторінки Chrome.
+Crop, redact, or zoom in the result tab. Copy an image using Ctrl+V or Cmd+V
+in the receiving app, or download PNG, One page PDF, or A4 PDF. Processing
+stays in Chrome. Redaction replaces pixels in the working image while the
+original remains in local storage. The extension keeps up to five originals.
+
+Встановлення у Chrome на комп’ютері
+1. Розпакуйте ZIP і відкрийте chrome://extensions.
+2. Увімкніть режим розробника й натисніть «Завантажити розпаковане».
+3. Виберіть розпаковану папку page-to-pdf.
+4. Відкрийте свою вебсторінку й натисніть іконку Page to AI або Alt+Shift+Y.
+
+Для оновлення скопіюйте нові файли в ту саму папку встановлення, потім
+натисніть «Перезавантажити» на chrome://extensions. Так Chrome збереже
+ідентифікатор розширення та локальні знімки.
+
+У вкладці результату можна обрізати знімок, приховати чутливе або змінити
+масштаб перегляду. Копіюйте зображення або зберігайте PNG чи PDF. Обробка
+відбувається локально. Приховування замінює пікселі в робочому зображенні.
+Оригінал зберігається у браузері разом із максимум чотирма іншими знімками.
