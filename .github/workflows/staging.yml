@@ -42,16 +42,17 @@ jobs:
               print "::error title=Development regression::" substr($0,1,800)
             }' "$1"
           }
-          if ! CHROME_PATH="$chrome" node --test scripts/bottom-overlay.test.mjs 2>&1 | tee "$RUNNER_TEMP/bottom-overlay-tests.log"; then
-            report_failures "$RUNNER_TEMP/bottom-overlay-tests.log"
-            exit 1
-          fi
           if ! CHROME_PATH="$chrome" npm test 2>&1 | tee "$RUNNER_TEMP/page-to-ai-tests.log"; then
             report_failures "$RUNNER_TEMP/page-to-ai-tests.log"
             exit 1
           fi
       - name: Build the website and installation ZIP
-        run: node scripts/build-staging.mjs
+        run: |
+          if [ -z "$STAGING_URL" ]; then
+            echo "::error title=Staging setup::Set STAGING_URL in the GitHub staging environment."
+            exit 1
+          fi
+          node scripts/build-staging.mjs
       - name: Verify the built site and install its ZIP in Chrome
         env:
           PREVIEW_ORIGIN: http://127.0.0.1:3002

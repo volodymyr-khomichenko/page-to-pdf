@@ -111,7 +111,9 @@ test("bottom overlays leave captured rows intact and restore the source tab", { 
           width: bitmap.width, height: bitmap.height, scaled: shot.scaled,
           footer: runs(650, colors.footer), innerFooter: runs(650, colors.innerFooter),
           fixedHeader: runs(650, colors.fixedHeader), stickyHeader: runs(650, colors.stickyHeader),
-          sidebar: runs(55, colors.sidebar), chat: runs(910, colors.chat),
+          // Sample the background to the right of the sidebar label. Font metrics
+          // differ between desktop Linux and the CI runner.
+          sidebar: runs(100, colors.sidebar), chat: runs(910, colors.chat),
           card: color(650, 660), borders: runs(650, colors.border),
           png: save ? new Uint8Array(await shot.blob.arrayBuffer()).toBase64() : null,
         };
