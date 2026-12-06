@@ -37,8 +37,17 @@ jobs:
           test -x "$chrome"
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
           "$chrome" --version
+          report_failures() {
+            awk '/^✖ |^ℹ (fail|skipped)|^[[:space:]]*(AssertionError|TimeoutError|ProtocolError|Error): |at TestContext|operator: / {
+              print "::error title=Development regression::" substr($0,1,800)
+            }' "$1"
+          }
+          if ! CHROME_PATH="$chrome" node --test scripts/bottom-overlay.test.mjs 2>&1 | tee "$RUNNER_TEMP/bottom-overlay-tests.log"; then
+            report_failures "$RUNNER_TEMP/bottom-overlay-tests.log"
+            exit 1
+          fi
           if ! CHROME_PATH="$chrome" npm test 2>&1 | tee "$RUNNER_TEMP/page-to-ai-tests.log"; then
-            awk '/^✖ |^ℹ (fail|skipped)|^Error: / { print "::error title=Development regression::" substr($0,1,800) }' "$RUNNER_TEMP/page-to-ai-tests.log"
+            report_failures "$RUNNER_TEMP/page-to-ai-tests.log"
             exit 1
           fi
       - name: Build the website and installation ZIP
