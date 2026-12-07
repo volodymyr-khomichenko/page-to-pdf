@@ -15,6 +15,17 @@ function requireCheck(ok, message) {
   if (!ok) throw new Error(message);
 }
 
+function redirectsToVercelSignIn(response) {
+  if (![302, 303, 307, 308].includes(response.status) ||
+      !/\bvercel\b/i.test(response.headers.get("server") || "")) return false;
+
+  const location = response.headers.get("location");
+  if (!location || !URL.canParse(location)) return false;
+  const destination = new URL(location);
+  return destination.origin === "https://vercel.com" &&
+    ["/sso-api", "/login"].includes(destination.pathname);
+}
+
 export async function verifyStaging(value, { bypass, expected } = {}) {
   const origin = new URL(value);
   if (bypass) stagingOrigin(origin);
@@ -66,7 +77,8 @@ export async function verifyStaging(value, { bypass, expected } = {}) {
   if (bypass) {
     await Promise.all(["/", "/uk", "/build-info.json", info.download].map(async (route) => {
       const response = await request(route, false);
-      requireCheck([401, 403].includes(response.status), `Unauthorized request to ${route} was not rejected`);
+      requireCheck([401, 403].includes(response.status) || redirectsToVercelSignIn(response),
+        `Unauthorized request to ${route} was not rejected`);
       await response.body?.cancel();
     }));
   }
@@ -80,7 +92,14 @@ export async function verifyPreviewProtection(value, { attempts = 6 } = {}) {
     const response = await fetch(origin, { redirect: "manual", signal: AbortSignal.timeout(10_000) }).catch(() => null);
     if (response) {
       const providerError = response.headers.get("x-vercel-error");
-      observed = `HTTP ${response.status}${providerError ? ` (${providerError})` : ""}`;
+      const location = response.headers.get("location");
+      const destination = location && URL.canParse(location, origin) ? new URL(location, origin) : null;
+      const redirected = destination ? ` redirects to ${destination.origin}${destination.pathname}` : "";
+      observed = `HTTP ${response.status}${providerError ? ` (${providerError})` : ""}${redirected}`;
+      if (redirectsToVercelSignIn(response)) {
+        await response.body?.cancel();
+        return;
+      }
       const protectedByVercel = [401, 403].includes(response.status) &&
         /\bvercel\b/i.test(response.headers.get("server") || "") &&
         /Authentication Required|Vercel Authentication|Deployment Protection/i.test(await response.text());

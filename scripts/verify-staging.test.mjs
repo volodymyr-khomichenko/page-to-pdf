@@ -74,6 +74,16 @@ test("native Preview protection requires a Vercel login challenge", async (t) =>
 
   t.mock.restoreAll();
   t.mock.method(globalThis, "fetch", async () =>
+    new Response(null, { status: 302, headers: { server: "Vercel", location: "https://vercel.com/sso-api?url=example" } }));
+  await verifyPreviewProtection(origin, { attempts: 1 });
+
+  t.mock.restoreAll();
+  t.mock.method(globalThis, "fetch", async () =>
+    new Response(null, { status: 302, headers: { server: "Vercel", location: "https://vercel.com/docs" } }));
+  await assert.rejects(verifyPreviewProtection(origin, { attempts: 1 }), /Enable Vercel Authentication for Preview/);
+
+  t.mock.restoreAll();
+  t.mock.method(globalThis, "fetch", async () =>
     new Response("Vercel error", { status: 403, headers: { server: "Vercel" } }));
   await assert.rejects(verifyPreviewProtection(origin, { attempts: 1 }), /Enable Vercel Authentication for Preview/);
 
