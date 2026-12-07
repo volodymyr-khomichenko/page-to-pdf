@@ -7,7 +7,7 @@ The accepted starting ZIP is version **1.0.33** from commit `34f37745329cbeaea43
 ## Project settings
 
 - Keep `page-to-pdf` linked to `volodymyr-khomichenko/page-to-pdf` and keep its Production branch as configured. Enable Git Preview deployments for `staging`.
-- Keep Vercel Authentication enabled for Preview and enable automatic exposure of Vercel System Environment Variables. The build rejects non-Preview targets, checks the Vercel authentication challenge, and requires the staging verification check before making its artifact available.
+- Keep Vercel Authentication enabled for Preview and enable automatic exposure of Vercel System Environment Variables. GitHub verifies the authentication challenge on an existing Preview, and Vercel requires the successful result before publishing a staging build. The build rejects non-Preview targets.
 - Authorized reviewers sign in to Vercel to open the branch URL.
 - Optionally add the project's `VERCEL_AUTOMATION_BYPASS_SECRET` as a GitHub Actions secret to verify the live protected HTML and ZIP automatically. The deployment itself uses the existing Git integration and requires no deployment token, manually assigned alias, or GitHub environment settings.
 
