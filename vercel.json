@@ -3,7 +3,9 @@
   "git": {
     "deploymentEnabled": {
       "feat/permanent-development-staging": false,
-      "staging": false
+      "staging": false,
+      "feat/native-vercel-preview": false
     }
-  }
+  },
+  "buildCommand": "node scripts/build-vercel.mjs"
 }

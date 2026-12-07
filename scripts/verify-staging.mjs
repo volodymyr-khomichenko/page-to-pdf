@@ -7,7 +7,7 @@ export function stagingOrigin(value) {
   const url = new URL(value);
   if (url.protocol !== "https:" || !url.hostname.endsWith(".vercel.app") ||
       url.hostname === productionHost || url.href !== url.origin + "/") {
-    throw new Error("Expected a dedicated HTTPS Vercel staging origin");
+    throw new Error("Expected a non-production HTTPS Vercel Preview origin");
   }
   return url;
 }
@@ -71,4 +71,20 @@ export async function verifyStaging(value, { bypass, expected } = {}) {
     }));
   }
   return info;
+}
+
+export async function verifyPreviewProtection(value, { attempts = 6 } = {}) {
+  const origin = stagingOrigin(value);
+  for (let i = 0; i < attempts; i += 1) {
+    const response = await fetch(origin, { redirect: "manual", signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    if (response) {
+      const protectedByVercel = [401, 403].includes(response.status) &&
+        /\bvercel\b/i.test(response.headers.get("server") || "") &&
+        /Authentication Required|Vercel Authentication|Deployment Protection/i.test(await response.text());
+      if (protectedByVercel) return;
+      if (!response.bodyUsed) await response.body?.cancel();
+    }
+    if (i + 1 < attempts) await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
+  throw new Error(`Enable Vercel Authentication for Preview. Anonymous access was not rejected by Deployment Protection at ${origin.origin}`);
 }

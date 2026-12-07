@@ -3,18 +3,17 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { packExtension } from "./pack-extension.mjs";
-import { stagingOrigin, productionHost } from "./verify-staging.mjs";
+import { stagingOrigin } from "./verify-staging.mjs";
 
 const origin = stagingOrigin(process.env.STAGING_URL);
-const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-const committed = execFileSync("git", ["show", "-s", "--format=%cI", commit], { encoding: "utf8" }).trim();
-if (execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim()) {
-  throw new Error("Build staging from a clean, committed checkout");
-}
+const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+const hosted = process.env.VERCEL === "1" && process.env.VERCEL_ENV === "preview";
+const commit = hosted ? process.env.VERCEL_GIT_COMMIT_SHA : git("rev-parse", "HEAD");
+if (!/^[a-f0-9]{40}$/.test(commit || "")) throw new Error("Missing staging checkout commit");
+if (!hosted && git("status", "--porcelain")) throw new Error("Build staging from a clean, committed checkout");
 if (process.env.GITHUB_SHA && process.env.GITHUB_SHA !== commit) throw new Error("CI commit differs from checkout");
-if (origin.hostname === productionHost) throw new Error("Staging cannot use the production hostname");
 
-const date = new Date(committed).toISOString().slice(0, 10);
+const date = new Date().toISOString().slice(0, 10);
 const env = { ...process.env, VITE_PAGE_TO_AI_STAGING_ORIGIN: origin.origin,
   VITE_PAGE_TO_AI_STAGING_COMMIT: commit, VITE_PAGE_TO_AI_STAGING_DATE: date };
 delete env.DATABASE_URL;

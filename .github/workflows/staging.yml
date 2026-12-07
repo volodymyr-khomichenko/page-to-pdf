@@ -5,7 +5,8 @@ on:
     branches: [staging]
 
 permissions:
-  contents: read
+  contents: write
+  statuses: read
 
 concurrency:
   group: page-to-ai-staging
@@ -13,16 +14,16 @@ concurrency:
 
 jobs:
   verify-and-promote:
-    name: Verify and promote protected staging
+    name: Verify and publish the Preview branch
     if: github.repository == 'volodymyr-khomichenko/page-to-pdf'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: staging
     env:
-      STAGING_URL: ${{ vars.STAGING_URL }}
       REQUIRE_BROWSER: '1'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
@@ -48,11 +49,9 @@ jobs:
           fi
       - name: Build the website and installation ZIP
         run: |
-          if [ -z "$STAGING_URL" ]; then
-            echo "::error title=Staging setup::Set STAGING_URL in the GitHub staging environment."
-            exit 1
-          fi
-          node scripts/build-staging.mjs
+          origin="$(node --input-type=module -e 'import { previewOrigin } from "./scripts/staging-project.mjs"; console.log(previewOrigin)')"
+          echo "STAGING_URL=$origin" >> "$GITHUB_ENV"
+          STAGING_URL="$origin" node scripts/build-staging.mjs
       - name: Verify the built site and install its ZIP in Chrome
         env:
           PREVIEW_ORIGIN: http://127.0.0.1:3002
@@ -66,11 +65,21 @@ jobs:
           done
           node --input-type=module -e 'import { verifyStaging } from "./scripts/verify-staging.mjs"; console.log(await verifyStaging(process.env.PREVIEW_ORIGIN));'
           node scripts/verify-page-to-ai-build.mjs artifacts/staging-verification
-      - name: Deploy and verify a protected Vercel preview before moving its alias
+      - name: Publish verified source to Vercel Preview
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="$(node --input-type=module -e 'import { previewBranch } from "./scripts/staging-project.mjs"; console.log(previewBranch)')"
+          test "$(git ls-remote origin refs/heads/staging | cut -f1)" = "$GITHUB_SHA"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$GITHUB_SHA:refs/heads/$branch"
+      - name: Verify the protected branch URL and report the build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
-          VERCEL_STAGING_PROJECT_NAME: ${{ vars.VERCEL_STAGING_PROJECT_NAME }}
-        run: node scripts/deploy-staging.mjs
+        run: |
+          if ! result="$(node scripts/report-vercel-preview.mjs 2>&1)"; then
+            echo "::error title=Vercel Preview::$(printf '%s\n' "$result" | sed -n 's/^Error: //p' | head -1)"
+            printf '%s\n' "$result"
+            exit 1
+          fi
+          printf '%s\n' "$result"

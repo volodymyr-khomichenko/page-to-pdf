@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { packExtension } from "./pack-extension.mjs";
-import { stagingOrigin, verifyStaging } from "./verify-staging.mjs";
+import { stagingOrigin, verifyPreviewProtection, verifyStaging } from "./verify-staging.mjs";
 
 const origin = "https://fixture-staging.vercel.app";
 const archive = packExtension();
@@ -62,6 +62,21 @@ test("staging rejects a missing noindex header and a mismatched page version", a
 test("staging will not target production or other hosts", () => {
   for (const url of ["https://page-to-pdf-screenshot.vercel.app", "http://staging.vercel.app",
     "https://staging.vercel.app/path", "https://other.example"]) {
-    assert.throws(() => stagingOrigin(url), /dedicated HTTPS Vercel staging origin/);
+    assert.throws(() => stagingOrigin(url), /non-production HTTPS Vercel Preview origin/);
   }
+});
+
+test("native Preview protection requires a Vercel login challenge", async (t) => {
+  t.mock.method(globalThis, "fetch", async () =>
+    new Response("<title>Authentication Required</title>", { status: 401, headers: { server: "Vercel" } }));
+  await verifyPreviewProtection(origin, { attempts: 1 });
+
+  t.mock.restoreAll();
+  t.mock.method(globalThis, "fetch", async () =>
+    new Response("Vercel error", { status: 403, headers: { server: "Vercel" } }));
+  await assert.rejects(verifyPreviewProtection(origin, { attempts: 1 }), /Enable Vercel Authentication for Preview/);
+
+  t.mock.restoreAll();
+  t.mock.method(globalThis, "fetch", async () => new Response("Public", { status: 200 }));
+  await assert.rejects(verifyPreviewProtection(origin, { attempts: 1 }), /Enable Vercel Authentication for Preview/);
 });
