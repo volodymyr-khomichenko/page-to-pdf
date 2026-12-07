@@ -76,8 +76,12 @@ jobs:
             if curl -fsS "$PREVIEW_ORIGIN/build-info.json" -o /dev/null; then break; fi
             sleep 1
           done
-          node --input-type=module -e 'import { verifyStaging } from "./scripts/verify-staging.mjs"; console.log(await verifyStaging(process.env.PREVIEW_ORIGIN));'
-          node scripts/verify-page-to-ai-build.mjs artifacts/staging-verification
+          if ! result="$(node scripts/verify-staging-install.mjs 2>&1)"; then
+            echo "::error title=Staging installation::$(printf '%s\n' "$result" | sed -nE 's/^(Error|AssertionError( \[[^]]+\])?): //p' | head -1)"
+            printf '%s\n' "$result"
+            exit 1
+          fi
+          printf '%s\n' "$result"
 
   report:
     name: Verify and report the protected Preview
