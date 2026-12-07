@@ -12,6 +12,6 @@ try {
     return url;
   }));
   console.log(`Vercel Authentication confirmed on ${verified}`);
-} catch {
-  throw new Error(`No existing protected Preview responded in ${previewProject}. Confirm Preview Authentication and the retained branch URLs in Vercel.`);
+} catch (error) {
+  throw new Error(`No existing protected Preview responded in ${previewProject}. ${error.errors.map(({ message }) => message).join(" ")}`);
 }

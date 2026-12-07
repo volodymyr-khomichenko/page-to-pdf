@@ -75,9 +75,12 @@ export async function verifyStaging(value, { bypass, expected } = {}) {
 
 export async function verifyPreviewProtection(value, { attempts = 6 } = {}) {
   const origin = stagingOrigin(value);
+  let observed = "no HTTP response";
   for (let i = 0; i < attempts; i += 1) {
     const response = await fetch(origin, { redirect: "manual", signal: AbortSignal.timeout(10_000) }).catch(() => null);
     if (response) {
+      const providerError = response.headers.get("x-vercel-error");
+      observed = `HTTP ${response.status}${providerError ? ` (${providerError})` : ""}`;
       const protectedByVercel = [401, 403].includes(response.status) &&
         /\bvercel\b/i.test(response.headers.get("server") || "") &&
         /Authentication Required|Vercel Authentication|Deployment Protection/i.test(await response.text());
@@ -86,5 +89,5 @@ export async function verifyPreviewProtection(value, { attempts = 6 } = {}) {
     }
     if (i + 1 < attempts) await new Promise((resolve) => setTimeout(resolve, 3000));
   }
-  throw new Error(`Enable Vercel Authentication for Preview. Anonymous access was not rejected by Deployment Protection at ${origin.origin}`);
+  throw new Error(`Enable Vercel Authentication for Preview. Anonymous access was not rejected by Deployment Protection at ${origin.origin} (${observed})`);
 }
