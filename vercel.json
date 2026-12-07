@@ -3,7 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "feat/permanent-development-staging": false,
-      "staging": false,
+      "staging-preview": false,
+      "staging": true,
       "feat/native-vercel-preview": false
     }
   },

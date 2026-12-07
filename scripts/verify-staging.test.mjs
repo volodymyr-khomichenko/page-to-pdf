@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
+import { requireCurrentStagingCommit, verificationCheck, waitForVerifiedCommit } from "./staging-project.mjs";
 import { packExtension } from "./pack-extension.mjs";
 import { stagingOrigin, verifyPreviewProtection, verifyStaging } from "./verify-staging.mjs";
 
@@ -79,4 +80,22 @@ test("native Preview protection requires a Vercel login challenge", async (t) =>
   t.mock.restoreAll();
   t.mock.method(globalThis, "fetch", async () => new Response("Public", { status: 200 }));
   await assert.rejects(verifyPreviewProtection(origin, { attempts: 1 }), /Enable Vercel Authentication for Preview/);
+});
+
+test("Vercel builds only a staging commit with its own successful GitHub Actions check", async (t) => {
+  let conclusion = "success";
+  let latest = commit;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url.endsWith("/git/ref/heads/staging")) return Response.json({ object: { sha: latest } });
+    assert.match(url, new RegExp(`/commits/${commit}/check-runs`));
+    return Response.json({ check_runs: [{
+      name: verificationCheck, status: "completed", conclusion, head_sha: commit, app: { slug: "github-actions" },
+    }] });
+  });
+  await waitForVerifiedCommit(commit, { attempts: 1 });
+  await requireCurrentStagingCommit(commit);
+  conclusion = "failure";
+  await assert.rejects(waitForVerifiedCommit(commit, { attempts: 1 }), /verification failed/);
+  latest = "2".repeat(40);
+  await assert.rejects(requireCurrentStagingCommit(commit), /newer staging commit/);
 });

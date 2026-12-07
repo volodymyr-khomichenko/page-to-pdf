@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { strFromU8, unzipSync } from "fflate";
 
 export const productionHost = "page-to-pdf-screenshot.vercel.app";
 
@@ -58,6 +57,7 @@ export async function verifyStaging(value, { bypass, expected } = {}) {
   requireCheck(/Disallow:\s*\//.test(await (await get("/robots.txt")).text()), "Staging must disallow crawling");
   const zip = new Uint8Array(await (await get(info.download)).arrayBuffer());
   requireCheck(createHash("sha256").update(zip).digest("hex") === info.sha256, "ZIP checksum mismatch");
+  const { strFromU8, unzipSync } = await import("fflate");
   const files = unzipSync(zip);
   const manifest = JSON.parse(strFromU8(files["page-to-pdf/manifest.json"]));
   requireCheck(manifest.version === info.version && manifest.version_name === info.version &&

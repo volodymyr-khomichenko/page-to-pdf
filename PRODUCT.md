@@ -12,7 +12,7 @@ The English and Ukrainian pages show Capture → Prepare → Share with actual C
 
 ## Permanent development workflow
 
-Run typecheck and Chrome development tests, then commit and push each verified iteration. Advance the dedicated `staging` branch to that revision. CI repeats the tests and checks the site and installation ZIP from the same commit. It advances the Vercel Preview branch after those checks pass, and Vercel assigns the stable branch URL after a successful protected build. Report the URL, version, commit SHA, and verification results. Keep successful immutable deployments for rollback. [Staging setup and rollback](docs/development-staging.md)
+Run typecheck and Chrome development tests, then commit and push each verified iteration. Advance the dedicated `staging` branch to that revision. CI repeats the tests and checks the site and installation ZIP from the same commit. Vercel waits for those checks on the same commit and updates the protected Preview URL after a successful build. Report the URL, version, commit SHA, and verification results. Keep successful immutable deployments for rollback. [Staging setup and rollback](docs/development-staging.md)
 
 ## Who it is for
 

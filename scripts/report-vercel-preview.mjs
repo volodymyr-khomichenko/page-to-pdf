@@ -1,21 +1,17 @@
-import { appendFileSync, readFileSync } from "node:fs";
-import { previewOrigin, previewOwner, previewProject } from "./staging-project.mjs";
+import { appendFileSync } from "node:fs";
+import { githubJson, previewOrigin, previewOwner, previewProject } from "./staging-project.mjs";
 import { verifyPreviewProtection, verifyStaging } from "./verify-staging.mjs";
 
 const { GITHUB_SHA: commit, GITHUB_TOKEN: token, GITHUB_STEP_SUMMARY: summary,
   VERCEL_AUTOMATION_BYPASS_SECRET: bypass } = process.env;
-const info = JSON.parse(readFileSync(".vercel/output/static/build-info.json", "utf8"));
-if (!token || commit !== info.commit) throw new Error("Expected the verified staging checkout and GitHub token");
+const info = JSON.parse(process.env.VERIFIED_BUILD || "null");
+if (!token || commit !== info?.commit) throw new Error("Expected the verified staging checkout and GitHub token");
 
 const dashboardPrefix = `https://vercel.com/${previewOwner}/${previewProject}/`;
 let deployment;
 for (let i = 0; i < 60; i += 1) {
-  const response = await fetch(`https://api.github.com/repos/volodymyr-khomichenko/page-to-pdf/commits/${commit}/status`, {
-    headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json" },
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) throw new Error(`Unable to read Vercel's GitHub status (HTTP ${response.status})`);
-  const status = (await response.json()).statuses.find((entry) =>
+  const { statuses } = await githubJson(`/commits/${commit}/status`, token);
+  const status = statuses.find((entry) =>
     /^vercel\b/i.test(entry.context) && entry.target_url?.startsWith(dashboardPrefix));
   if (status?.state === "success") {
     deployment = status.target_url;
@@ -30,8 +26,10 @@ if (!deployment) throw new Error("No successful Preview status arrived from page
 
 await verifyPreviewProtection(previewOrigin);
 if (bypass) {
-  const { date, ...expected } = info;
-  await verifyStaging(previewOrigin, { bypass, expected });
+  const live = await verifyStaging(previewOrigin, { bypass });
+  if (live.commit !== commit || live.version !== info.version || live.sha256 !== info.sha256) {
+    throw new Error("The live Preview ZIP differs from the verified build");
+  }
 }
 const report = [
   `Preview URL: ${previewOrigin}/`,
