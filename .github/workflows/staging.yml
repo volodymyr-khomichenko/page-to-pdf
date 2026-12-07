@@ -22,6 +22,7 @@ jobs:
       build-info: ${{ steps.build.outputs.info }}
     env:
       REQUIRE_BROWSER: '1'
+      PAGE_TO_PDF_TEST_CONCURRENCY: '2'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -49,7 +50,7 @@ jobs:
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
           "$chrome" --version
           report_failures() {
-            awk '/^✖ |^ℹ (fail|skipped)|^[[:space:]]*(AssertionError|TimeoutError|ProtocolError|Error): |at TestContext|operator: / {
+            awk '/^✖ |^ℹ (fail|skipped)|^[[:space:]]*(AssertionError|TimeoutError|ProtocolError|Error)( \[[^]]+\])?:|at TestContext|at captureInbox|operator: |actual: |expected: / {
               print "::error title=Development regression::" substr($0,1,800)
             }' "$1"
           }

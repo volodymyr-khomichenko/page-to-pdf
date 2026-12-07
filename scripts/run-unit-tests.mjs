@@ -28,7 +28,12 @@ if (!js.length) {
   console.error("No unit tests were discovered.");
   process.exit(1);
 }
-const jsResult = spawnSync(process.execPath, ["--test", ...js], { cwd: root, stdio: "inherit" });
+const concurrency = process.env.PAGE_TO_PDF_TEST_CONCURRENCY;
+if (concurrency && !/^[1-9]\d*$/.test(concurrency)) {
+  throw new Error("PAGE_TO_PDF_TEST_CONCURRENCY must be a positive integer");
+}
+const options = concurrency ? [`--test-concurrency=${concurrency}`] : [];
+const jsResult = spawnSync(process.execPath, ["--test", ...options, ...js], { cwd: root, stdio: "inherit" });
 if (jsResult.status !== 0) process.exit(jsResult.status || 1);
 const tsResult = spawnSync(process.execPath, ["--experimental-strip-types", "--test", ...ts], { cwd: root, stdio: "inherit" });
 process.exit(tsResult.status || 0);
