@@ -2,7 +2,7 @@
 
 The existing **page-to-pdf** Vercel project serves the production site and a protected Preview of the `staging` branch. Vercel's Git integration manages the branch URL. Vercel waits for GitHub to verify the same source commit before publishing its build. Production stays on its existing branch and URL under Product Studio's release QA gate.
 
-The accepted starting ZIP is version **1.0.33** from commit `34f37745329cbeaea431a3ac09f8a1105f67354a`. Each Preview displays the checkout's manifest version and serves a ZIP built from the same checkout. The download path includes the commit, so an older page cannot silently download a newer build.
+The accepted starting ZIP is version **1.0.33** from commit `34f37745329cbeaea431a3ac09f8a1105f67354a`. The [protected Preview](https://page-to-pdf-git-staging-volodymyrkhomichenko.vercel.app/) is a static English page with a single **Download latest ZIP** button. The download path includes the commit, and its filename uses the extension manifest version. The build date, commit, version, and ZIP checksum are recorded in `/build-info.json` and the workflow report.
 
 ## Project settings
 
@@ -14,10 +14,10 @@ The accepted starting ZIP is version **1.0.33** from commit `34f37745329cbeaea43
 ## Each verified iteration
 
 1. Run typecheck and the Chrome development tests. Commit and push the verified source.
-2. Advance `staging` with a fast-forward push such as `git push origin HEAD:staging`. GitHub repeats the tests, verifies the localized staging site and archive, and installs the ZIP in Chrome.
-3. Vercel waits for the **Verify staging website and ZIP** check for that commit. It builds the staging pages and ZIP in one build and publishes the Preview only if the commit is still current. The update date shown is the UTC build date.
+2. Advance `staging` with a fast-forward push such as `git push origin HEAD:staging`. GitHub repeats the tests and uses the page's download button in Chrome to verify and install the ZIP.
+3. Vercel waits for the **Verify staging website and ZIP** check for that commit. It generates the static page and ZIP together and publishes the Preview only if the commit is still current.
 4. Use the workflow summary for the branch URL, version, commit, ZIP checksum, and Vercel deployment. This check requires a successful Vercel status and rejection of anonymous access. The Preview also disallows indexing.
 
 A failed verification or Vercel build leaves the last successful Preview available. To roll back, restore the approved source with a new commit on `staging` and let the same workflow verify it. Previous Vercel deployment URLs remain available under the project's retention settings.
 
-For local review, set `STAGING_URL` to the expected branch origin in [the staging constants](../scripts/staging-project.mjs) and run `node scripts/build-staging.mjs` from a clean checkout.
+For local review, run `node scripts/build-staging.mjs` from a clean checkout. Serve the output with `python3 -m http.server 3002 --bind 127.0.0.1 --directory .vercel/output/static`.

@@ -38,7 +38,7 @@ const report = [
   `ZIP SHA-256: ${info.sha256}`,
   `Vercel deployment: ${deployment}`,
   "Passed Chrome checks and ZIP install before publishing. Vercel reported a successful build and the branch URL rejected anonymous access.",
-  ...(bypass ? ["Verified the protected live pages and downloaded ZIP with the automation bypass."] : []),
+  ...(bypass ? ["Verified the protected live page and downloaded ZIP with the automation bypass."] : []),
 ].join("\n") + "\n";
 console.log(report);
 if (summary) appendFileSync(summary, report);

@@ -28,12 +28,11 @@ function mockPreview(t, options = {}) {
     if (url.pathname === "/build-info.json") return response(JSON.stringify(info));
     if (url.pathname === "/robots.txt") return response("User-agent: *\nDisallow: /\n");
     if (url.pathname === info.download) return response(options.badArchive ? "wrong ZIP" : archive.bytes);
-    const label = url.pathname === "/uk" ? "Попередня версія для розробки" : "Development preview";
-    const version = options.wrongVersion ? "1.0.0" : info.version;
     if (options.indexablePath === url.pathname) delete headers["x-robots-tag"];
-    return response(`<meta name="robots" content="noindex"><h1>${label}</h1>
-      <span class="ai-version">${version}</span><time>${info.date}</time>
-      <a href="${info.download}">Download</a>`);
+    const target = options.wrongDownload ? `/downloads/${"2".repeat(40)}/${archive.name}` : info.download;
+    const extraLink = options.extraLink ? '<a href="/uk">Ukrainian</a>' : "";
+    return response(`<html lang="en"><meta name="robots" content="noindex">
+      <a href="${target}" download="${archive.name}">Download latest ZIP</a>${extraLink}</html>`);
   });
 }
 
@@ -52,12 +51,17 @@ test("staging rejects a mismatched ZIP checksum", async (t) => {
   await assert.rejects(verifyStaging(origin, { bypass: "test" }), /ZIP checksum mismatch/);
 });
 
-test("staging rejects a missing noindex header and a mismatched page version", async (t) => {
-  mockPreview(t, { indexablePath: "/uk" });
+test("staging rejects a missing noindex header and a ZIP link from a different commit", async (t) => {
+  mockPreview(t, { indexablePath: "/" });
   await assert.rejects(verifyStaging(origin, { bypass: "test" }), /Missing noindex header/);
   t.mock.restoreAll();
-  mockPreview(t, { wrongVersion: true });
-  await assert.rejects(verifyStaging(origin, { bypass: "test" }), /Version, update date or ZIP link is wrong/);
+  mockPreview(t, { wrongDownload: true });
+  await assert.rejects(verifyStaging(origin, { bypass: "test" }), /one download link pointing to the ZIP from this commit/);
+});
+
+test("staging rejects additional page links", async (t) => {
+  mockPreview(t, { extraLink: true });
+  await assert.rejects(verifyStaging(origin, { bypass: "test" }), /one download link/);
 });
 
 test("staging will not target production or other hosts", () => {

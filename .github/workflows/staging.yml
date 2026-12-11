@@ -61,15 +61,13 @@ jobs:
       - name: Build the website and installation ZIP
         id: build
         run: |
-          origin="$(node --input-type=module -e 'import { previewOrigin } from "./scripts/staging-project.mjs"; console.log(previewOrigin)')"
-          echo "STAGING_URL=$origin" >> "$GITHUB_ENV"
-          STAGING_URL="$origin" node scripts/build-staging.mjs
+          node scripts/build-staging.mjs
           echo "info=$(node -p 'JSON.stringify(require("./.vercel/output/static/build-info.json"))')" >> "$GITHUB_OUTPUT"
       - name: Verify the built site and install its ZIP in Chrome
         env:
           PREVIEW_ORIGIN: http://127.0.0.1:3002
         run: |
-          npm run preview -- --host 127.0.0.1 --port 3002 &
+          python3 -m http.server 3002 --bind 127.0.0.1 --directory .vercel/output/static &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for _ in {1..30}; do

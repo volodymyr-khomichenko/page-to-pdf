@@ -28,7 +28,6 @@ if (env.VERCEL_GIT_COMMIT_REF === previewBranch) {
   await requireCurrentStagingCommit(stagingCommit);
   command = process.execPath;
   args = ["scripts/build-staging.mjs"];
-  env.STAGING_URL = branch.origin;
 }
 
 const run = spawnSync(command, args, { env, stdio: "inherit" });

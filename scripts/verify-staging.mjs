@@ -56,14 +56,13 @@ export async function verifyStaging(value, { bypass, expected } = {}) {
     }
   }
 
-  for (const [route, label] of [["/", "Development preview"], ["/uk", "Попередня версія для розробки"]]) {
-    const html = await (await get(route)).text();
-    requireCheck(html.includes(label) && /<meta[^>]+name="robots"[^>]+noindex/i.test(html),
-      `Staging marker or robots metadata missing from ${route}`);
-    requireCheck(html.includes(`class="ai-version">${info.version}</span>`) &&
-      html.includes(`href="${info.download}"`) && html.includes(`>${info.date}</time>`),
-    `Version, update date or ZIP link is wrong on ${route}`);
-  }
+  const html = await (await get("/")).text();
+  requireCheck(/<html lang="en">/i.test(html) && /<meta[^>]+name="robots"[^>]+noindex/i.test(html),
+    "Staging page must be English and disallow indexing");
+  const links = html.match(/<a\b[^>]*>/gi) || [];
+  requireCheck(links.length === 1 && links[0].includes(`href="${info.download}"`) &&
+    links[0].includes(`download="${name}"`) && html.includes("Download latest ZIP</a>"),
+  "Staging must show one download link pointing to the ZIP from this commit");
 
   requireCheck(/Disallow:\s*\//.test(await (await get("/robots.txt")).text()), "Staging must disallow crawling");
   const zip = new Uint8Array(await (await get(info.download)).arrayBuffer());
@@ -75,7 +74,7 @@ export async function verifyStaging(value, { bypass, expected } = {}) {
     manifest.name === "Page to AI — Full Page Screenshot & PDF" && files["page-to-pdf/background.js"],
   "ZIP manifest or extension files are inconsistent");
   if (bypass) {
-    await Promise.all(["/", "/uk", "/build-info.json", info.download].map(async (route) => {
+    await Promise.all(["/", "/build-info.json", info.download].map(async (route) => {
       const response = await request(route, false);
       requireCheck([401, 403].includes(response.status) || redirectsToVercelSignIn(response),
         `Unauthorized request to ${route} was not rejected`);
