@@ -79,7 +79,18 @@ async function showcase(lang) {
     await result.mouse.move(cropBox.left + cropBox.width - 31, cropBox.top + 513, { steps: 8 });
     await result.mouse.up();
     await result.waitForSelector("#crop-apply:not(:disabled)");
-    await screenshot(result, `prepare-${lang}`, { x: 36, y: 54, width: 1048, height: 405 });
+    await result.evaluate(() => window.scrollTo(0, 0));
+    const prepareClip = await result.$eval(".meta-row", (row) => ({
+      x: 0, y: Math.ceil(row.getBoundingClientRect().top), width: innerWidth, height: 405,
+    }));
+    const instruction = await result.$eval("#crop-help", (node) => {
+      const { left, top, right, bottom } = node.getBoundingClientRect();
+      return { left, top, right, bottom };
+    });
+    assert.ok(instruction.left >= prepareClip.x && instruction.right <= prepareClip.x + prepareClip.width &&
+      instruction.top >= prepareClip.y && instruction.bottom <= prepareClip.y + prepareClip.height,
+    `Crop instruction is outside the ${lang} screenshot`);
+    await screenshot(result, `prepare-${lang}`, prepareClip);
     await result.click("#crop-cancel");
 
     await result.click("#redact");

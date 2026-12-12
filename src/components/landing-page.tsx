@@ -80,7 +80,7 @@ export function LandingPage({ lang }: { lang: Language }) {
   const images = screenshots[lang];
   const steps = [
     { src: capture, width: 1120, height: 390 },
-    { src: images.prepare, width: 1048, height: 405 },
+    { src: images.prepare, width: 1120, height: 405 },
     { src: images.share, width: 1120, height: 425 },
   ];
 
