@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { requireCurrentStagingCommit, verificationCheck, waitForVerifiedCommit } from "./staging-project.mjs";
 import { packExtension } from "./pack-extension.mjs";
@@ -7,6 +8,7 @@ import { stagingOrigin, verifyPreviewProtection, verifyStaging } from "./verify-
 
 const origin = "https://fixture-staging.vercel.app";
 const archive = packExtension();
+const icon = readFileSync(new URL("../public/brand/icon48.png", import.meta.url));
 const commit = "1".repeat(40);
 const info = {
   channel: "staging",
@@ -27,6 +29,7 @@ function mockPreview(t, options = {}) {
     const response = (body) => new Response(body, { headers });
     if (url.pathname === "/build-info.json") return response(JSON.stringify(info));
     if (url.pathname === "/robots.txt") return response("User-agent: *\nDisallow: /\n");
+    if (url.pathname === "/icon48.png") return response(options.wrongIcon ? "wrong logo" : icon);
     if (url.pathname === info.download) return response(options.badArchive ? "wrong ZIP" : archive.bytes);
     if (options.indexablePath === url.pathname) delete headers["x-robots-tag"];
     const target = options.wrongDownload ? `/downloads/${"2".repeat(40)}/${archive.name}` : info.download;
@@ -52,6 +55,11 @@ test("staging rejects an anonymously accessible download", async (t) => {
 test("staging rejects a mismatched ZIP checksum", async (t) => {
   mockPreview(t, { badArchive: true });
   await assert.rejects(verifyStaging(origin, { bypass: "test" }), /ZIP checksum mismatch/);
+});
+
+test("staging rejects a logo that differs from the packaged icon", async (t) => {
+  mockPreview(t, { wrongIcon: true });
+  await assert.rejects(verifyStaging(origin, { bypass: "test" }), /Preview logo differs from the ZIP icon/);
 });
 
 test("staging rejects a missing noindex header and a ZIP link from a different commit", async (t) => {

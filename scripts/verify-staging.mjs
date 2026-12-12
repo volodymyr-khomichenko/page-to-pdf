@@ -78,6 +78,9 @@ export async function verifyStaging(value, { bypass, expected } = {}) {
   requireCheck(manifest.version === info.version && manifest.version_name === info.version &&
     manifest.name === "Page to AI — Full Page Screenshot & PDF" && files["page-to-pdf/background.js"],
   "ZIP manifest or extension files are inconsistent");
+  const previewIcon = Buffer.from(await (await get("/icon48.png")).arrayBuffer());
+  const extensionIcon = files[`page-to-pdf/${manifest.icons?.[48]}`];
+  requireCheck(extensionIcon && previewIcon.equals(extensionIcon), "Preview logo differs from the ZIP icon");
   if (bypass) {
     await Promise.all(["/", "/build-info.json", info.download].map(async (route) => {
       const response = await request(route, false);

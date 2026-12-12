@@ -2,7 +2,7 @@
 
 The approved product name is **Page to AI — Full Page Screenshot & PDF**. Use **Page to AI** as the short name in the interface and **From webpage to AI in seconds.** as the tagline.
 
-Design concept: **Full Page**. Corporate, minimal, professional. Same system as Breaklock and the type on [khomichenko.com](https://khomichenko.com/): white canvas, one blue accent, Roboto, 3px corners, no decoration that is not the product.
+Design concept **A — Page + AI** uses a white browser page and a four-point AI sparkle on a rounded blue tile. The interface shares Breaklock’s restrained palette and typography. [Final brand guidelines](docs/brand-guidelines.md)
 
 Positioning: **From webpage to AI in seconds.** Present the tool as a fast, local way to capture a readable page and hand it off to the AI assistant the user chooses. See [PRODUCT.md](PRODUCT.md) for the approved scope. The extension identity, repository, and production URL stay in place. Publish the approved name after the release gate.
 
@@ -48,7 +48,7 @@ Match khomichenko.com: **Roboto** at 400, 500, and 700, then Arial, then sans-se
 
 ## Assets
 
-Approved originals also live together at `public/brand/` so the site and later promo work can use them.
+The approved master is `public/brand/page-to-ai.svg`. The 16 px optical drawing preserves the same mark on a pixel-aligned grid. The website, Chrome extension and protected Preview use the corresponding assets from this set.
 
 | Use | Path |
 |---|---|
@@ -61,9 +61,9 @@ Approved originals also live together at `public/brand/` so the site and later p
 | Approved dashboard illustration | `public/brand/dashboard-preview.png` |
 | Scalable icon, promo, and dashboard | `public/brand/*.svg` |
 
-`extension/manifest.json` points `action.default_icon` and `icons` at `extension/icons/`. The result page shows `icons/icon32.png`. The release landing shows real result screenshots. The site icon is `/brand/icon32.png` and `/brand/icon32.svg`.
+`extension/manifest.json` points `action.default_icon` and `icons` at `extension/icons/`. The result page uses `icons/icon16.png` for its favicon and metadata. The release landing uses the master SVG. The site serves `/favicon.svg`, `/favicon.ico`, and `/brand/icon32.png`.
 
-`public/og.png` stays with the existing public site. The landing uses separate 1,200 × 630 English and Ukrainian share cards built from the approved icon and actual extension screenshots. Preview images live in `src/assets/page-to-ai/`.
+The release landing uses separate 1,200 × 630 English and Ukrainian share cards built from the approved icon and actual extension screenshots. Preview images live in `src/assets/page-to-ai/`. `public/og.png` is the English fallback.
 
 ## Product rules that stay with the brand
 

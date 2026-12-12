@@ -90,7 +90,7 @@ export function LandingPage({ lang }: { lang: Language }) {
       <header className="ai-header">
         <div className="ai-wrap ai-header-row">
           <a className="ai-brand" href="#top">
-            <img src="/brand/icon32.png" width="32" height="32" alt="" />
+            <img src="/brand/page-to-ai.svg" width="32" height="32" alt="" />
             Page to AI
           </a>
           <nav className="ai-nav" aria-label={lang === "uk" ? "Розділи" : "Sections"}>
@@ -188,7 +188,7 @@ export function LandingPage({ lang }: { lang: Language }) {
 
       <footer className="ai-footer">
         <div className="ai-wrap">
-          <div className="ai-brand"><img src="/brand/icon32.png" width="26" height="26" alt="" />Page to AI</div>
+          <div className="ai-brand"><img src="/brand/page-to-ai.svg" width="26" height="26" alt="" />Page to AI</div>
           <a href="https://khomichenko.com/" target="_blank" rel="noreferrer">{copy.footer}</a>
         </div>
       </footer>

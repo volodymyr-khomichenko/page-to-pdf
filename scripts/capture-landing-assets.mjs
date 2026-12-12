@@ -8,6 +8,8 @@ import { landingContent } from "../src/components/page-to-ai-copy.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = path.join(root, "src/assets/page-to-ai");
+const store = path.join(root, "store-assets");
+const brand = path.join(root, "public/brand");
 const manifest = JSON.parse(await fs.readFile(path.join(root, "extension/manifest.json")));
 const fixture = await fs.readFile(path.join(root, "tests/fixtures/landing-dashboard.html"));
 const server = http.createServer((req, res) => {
@@ -68,6 +70,11 @@ async function showcase(lang) {
     assert.match(build.title, /^Page to AI/);
     console.log(JSON.stringify(build));
     await screenshot(result, `result-${lang}`, { x: 0, y: 0, width: 1120, height: 696 });
+    if (lang === "en") {
+      await result.setViewport({ width: 1280, height: 800 });
+      await result.screenshot({ path: path.join(store, "screenshot-1280x800.png") });
+      await result.setViewport({ width: 1120, height: 700 });
+    }
 
     await result.click("#crop");
     const cropBox = await result.$eval("#shot", (node) => {
@@ -114,7 +121,7 @@ async function showcase(lang) {
     const social = await browser.newPage();
     await social.setViewport({ width: 1200, height: 630 });
     const [icon, dashboard, latin, cyrillic] = await Promise.all([
-      fs.readFile(path.join(root, "public/brand/icon32.png"), "base64"),
+      fs.readFile(path.join(brand, "page-to-ai.svg"), "base64"),
       fs.readFile(path.join(output, `result-${lang}.webp`), "base64"),
       fs.readFile(path.join(output, "roboto-latin-wght-normal.woff2"), "base64"),
       fs.readFile(path.join(output, "roboto-cyrillic-wght-normal.woff2"), "base64"),
@@ -132,11 +139,32 @@ async function showcase(lang) {
       .result{position:absolute;left:530px;top:124px;width:620px;padding:10px;background:#f7f9fd;border:1px solid #dce1ea;border-radius:3px}
       .result img{display:block;width:100%;border:1px solid #dce1ea;border-radius:3px}
     </style>
-    <div class="brand"><img src="data:image/png;base64,${icon}" width="34" height="34" alt="">Page to AI</div>
+    <div class="brand"><img src="data:image/svg+xml;base64,${icon}" width="34" height="34" alt="">Page to AI</div>
     <h1>${line}<span>${emphasis}</span></h1>
     <div class="result"><img src="data:image/webp;base64,${dashboard}" alt=""></div>`);
-    await social.evaluate(() => document.fonts.ready);
+    await social.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all(Array.from(document.images, (image) => image.decode()));
+    });
     await social.screenshot({ path: path.join(output, `social-${lang}.jpg`), type: "jpeg", quality: 90 });
+    if (lang === "en") {
+      await social.screenshot({ path: path.join(root, "public/og.png") });
+
+      const [promo, illustration] = await Promise.all([
+        fs.readFile(path.join(brand, "promo-440x280.svg"), "utf8"),
+        fs.readFile(path.join(brand, "dashboard-preview.svg"), "base64"),
+      ]);
+      await social.setViewport({ width: 440, height: 280 });
+      await social.setContent(`<!doctype html><meta charset="utf-8"><style>
+        @font-face{font-family:Roboto;src:url(data:font/woff2;base64,${latin});font-weight:100 900}
+        body{margin:0}svg{display:block}
+      </style>${promo.replace('href="page-to-ai.svg"', `href="data:image/svg+xml;base64,${icon}"`)
+        .replace('href="dashboard-preview.svg"', `href="data:image/svg+xml;base64,${illustration}"`)}`);
+      await social.evaluate(() => document.fonts.ready);
+      const storePromo = path.join(store, "promo-small-440x280.png");
+      await social.screenshot({ path: storePromo });
+      await fs.copyFile(storePromo, path.join(brand, "promo-440x280.png"));
+    }
   } finally {
     await browser.close();
   }

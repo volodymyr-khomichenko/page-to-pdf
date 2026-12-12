@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { strFromU8, unzipSync } from "fflate";
 import { packExtension } from "./pack-extension.mjs";
@@ -20,5 +21,16 @@ test("candidate ZIPs preserve the manual upgrade path and the Store layout", () 
   assert.deepEqual(JSON.parse(strFromU8(storeEntries["manifest.json"])), manual.manifest);
   for (const [name, bytes] of Object.entries(storeEntries)) {
     assert.deepEqual(manualEntries[`page-to-pdf/${name}`], bytes);
+  }
+});
+
+test("packaged icons match website assets at each native Chrome size", () => {
+  const { bytes, manifest } = packExtension();
+  const files = unzipSync(bytes);
+  for (const size of [16, 32, 48, 128]) {
+    const icon = Buffer.from(files[`page-to-pdf/${manifest.icons[size]}`]);
+    assert.equal(icon.toString("ascii", 12, 16), "IHDR");
+    assert.deepEqual([icon.readUInt32BE(16), icon.readUInt32BE(20)], [size, size]);
+    assert.deepEqual(icon, readFileSync(new URL(`../public/brand/icon${size}.png`, import.meta.url)));
   }
 });
