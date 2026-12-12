@@ -12,7 +12,7 @@ const info = {
   channel: "staging",
   version: archive.manifest.version,
   commit,
-  date: "2026-12-06",
+  updatedAt: "2026-12-06T22:07:15.000Z",
   sha256: createHash("sha256").update(archive.bytes).digest("hex"),
   download: `/downloads/${commit}/${archive.name}`,
 };
@@ -31,8 +31,11 @@ function mockPreview(t, options = {}) {
     if (options.indexablePath === url.pathname) delete headers["x-robots-tag"];
     const target = options.wrongDownload ? `/downloads/${"2".repeat(40)}/${archive.name}` : info.download;
     const extraLink = options.extraLink ? '<a href="/uk">Ukrainian</a>' : "";
+    const version = options.wrongVersion ? "0.0.0" : info.version;
+    const time = options.wrongTime ? "6 Dec 2026, 22:07 GMT" : "7 Dec 2026, 00:07 GMT+2";
     return response(`<html lang="en"><meta name="robots" content="noindex">
-      <a href="${target}" download="${archive.name}">Download latest ZIP</a>${extraLink}</html>`);
+      <a href="${target}" download="${archive.name}">Download latest ZIP</a>${extraLink}
+      <p>Version ${version}</p><p>Last updated <time datetime="${info.updatedAt}">${time}</time></p></html>`);
   });
 }
 
@@ -62,6 +65,14 @@ test("staging rejects a missing noindex header and a ZIP link from a different c
 test("staging rejects additional page links", async (t) => {
   mockPreview(t, { extraLink: true });
   await assert.rejects(verifyStaging(origin, { bypass: "test" }), /one download link/);
+});
+
+test("staging rejects a version or displayed timestamp that differs from the build", async (t) => {
+  mockPreview(t, { wrongVersion: true });
+  await assert.rejects(verifyStaging(origin, { bypass: "test" }), /version or updated time/);
+  t.mock.restoreAll();
+  mockPreview(t, { wrongTime: true });
+  await assert.rejects(verifyStaging(origin, { bypass: "test" }), /version or updated time/);
 });
 
 test("staging will not target production or other hosts", () => {

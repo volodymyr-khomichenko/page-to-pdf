@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { formatPreviewTimestamp } from "./staging-project.mjs";
 
 export const productionHost = "page-to-pdf-screenshot.vercel.app";
 
@@ -44,9 +45,10 @@ export async function verifyStaging(value, { bypass, expected } = {}) {
   };
 
   const info = await (await get("/build-info.json")).json();
+  const update = new Date(info.updatedAt);
   requireCheck(info.channel === "staging" &&
     /^[a-f0-9]{40}$/.test(info.commit) && /^\d+(?:\.\d+){2,3}$/.test(info.version) &&
-    /^\d{4}-\d{2}-\d{2}$/.test(info.date) && /^[a-f0-9]{64}$/.test(info.sha256),
+    Number.isFinite(update.getTime()) && update.toISOString() === info.updatedAt && /^[a-f0-9]{64}$/.test(info.sha256),
   "Invalid staging build metadata");
   const name = `page-to-ai-${info.version}.zip`;
   requireCheck(info.download === `/downloads/${info.commit}/${name}`, "Unexpected ZIP URL");
@@ -63,6 +65,9 @@ export async function verifyStaging(value, { bypass, expected } = {}) {
   requireCheck(links.length === 1 && links[0].includes(`href="${info.download}"`) &&
     links[0].includes(`download="${name}"`) && html.includes("Download latest ZIP</a>"),
   "Staging must show one download link pointing to the ZIP from this commit");
+  requireCheck(html.includes(`<p>Version ${info.version}</p>`) &&
+    html.includes(`<time datetime="${info.updatedAt}">${formatPreviewTimestamp(info.updatedAt)}</time>`),
+  "Staging page version or updated time does not match the build metadata");
 
   requireCheck(/Disallow:\s*\//.test(await (await get("/robots.txt")).text()), "Staging must disallow crawling");
   const zip = new Uint8Array(await (await get(info.download)).arrayBuffer());

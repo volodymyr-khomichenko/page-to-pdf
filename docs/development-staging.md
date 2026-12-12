@@ -2,7 +2,7 @@
 
 The existing **page-to-pdf** Vercel project serves the production site and a protected Preview of the `staging` branch. Vercel's Git integration manages the branch URL. Vercel waits for GitHub to verify the same source commit before publishing its build. Production stays on its existing branch and URL under Product Studio's release QA gate.
 
-The accepted starting ZIP is version **1.0.33** from commit `34f37745329cbeaea431a3ac09f8a1105f67354a`. The [protected Preview](https://page-to-pdf-git-staging-volodymyrkhomichenko.vercel.app/) is a static English page with a single **Download latest ZIP** button. The download path includes the commit, and its filename uses the extension manifest version. The build date, commit, version, and ZIP checksum are recorded in `/build-info.json` and the workflow report.
+The accepted starting ZIP is version **1.0.33** from commit `34f37745329cbeaea431a3ac09f8a1105f67354a`. The [protected Preview](https://page-to-pdf-git-staging-volodymyrkhomichenko.vercel.app/) is a static English page with the approved logo and one **Download latest ZIP** button. The displayed release version and the ZIP filename come from `extension/manifest.json`. The download path includes the commit. The page shows the deployed build's timestamp in Kyiv time, with the UTC instant recorded alongside the version, commit, and ZIP checksum in `/build-info.json`. Vercel publishes the page and metadata with the ZIP in the same deployment.
 
 ## Project settings
 

@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import puppeteer from "puppeteer-core";
+import { formatPreviewTimestamp } from "./staging-project.mjs";
 import { verifyStaging } from "./verify-staging.mjs";
 
 const origin = new URL(process.env.PREVIEW_ORIGIN || "http://127.0.0.1:3002");
@@ -25,19 +26,28 @@ try {
   await browser.defaultBrowserContext().setDownloadBehavior({ policy: "allow", downloadPath: dir });
   const page = await browser.newPage();
   await page.goto(origin.href);
+  await page.evaluate(async () => { await document.fonts.ready; });
+  const expectedText = ["Page to AI", "Full Page Screenshot & PDF", "Download latest ZIP",
+    `Version ${info.version}`, `Last updated ${formatPreviewTimestamp(info.updatedAt)}`];
   for (const width of [1440, 320]) {
     await page.setViewport({ width, height: 800 });
     const layout = await page.evaluate(() => {
       const link = document.querySelector("a[download]");
       const bounds = link.getBoundingClientRect();
       return {
-        text: document.body.innerText.trim(),
+        text: document.body.innerText.trim().split(/\n+/),
         controls: document.querySelectorAll("a, button, input, select, textarea, [tabindex]").length,
-        fits: bounds.left >= 0 && bounds.right <= innerWidth && bounds.height >= 44,
+        logo: document.querySelector("header img").naturalWidth,
+        roboto: [...document.fonts].some((font) => font.family === "Roboto" && font.status === "loaded"),
+        fits: document.documentElement.scrollWidth === innerWidth && bounds.height >= 48,
       };
     });
-    assert.deepEqual(layout, { text: "Download latest ZIP", controls: 1, fits: true });
+    assert.deepEqual(layout, { text: expectedText, controls: 1, logo: 48, roboto: true, fits: true });
   }
+  await page.emulateTimezone("America/Los_Angeles");
+  await page.reload();
+  assert.deepEqual(await page.$eval("time", (time) => [time.dateTime, time.textContent]),
+    [info.updatedAt, formatPreviewTimestamp(info.updatedAt)]);
   await page.keyboard.press("Tab");
   assert.equal(await page.$eval("a[download]", (link) => link.matches(":focus-visible")), true);
   await page.keyboard.press("Enter");

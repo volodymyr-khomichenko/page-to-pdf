@@ -6,6 +6,15 @@ export const previewOrigin = `https://${previewProject}-git-${previewBranch}-${p
 export const verificationCheck = "Verify staging website and ZIP";
 export const githubRepository = "volodymyr-khomichenko/page-to-pdf";
 
+const previewTime = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/Kyiv", timeZoneName: "shortOffset",
+  day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+});
+
+export function formatPreviewTimestamp(isoTimestamp) {
+  return previewTime.format(new Date(isoTimestamp));
+}
+
 export async function githubJson(endpoint, token) {
   const response = await fetch(`https://api.github.com/repos/${githubRepository}${endpoint}`, {
     headers: { accept: "application/vnd.github+json",
