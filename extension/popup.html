@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Page to AI</title>
+    <link rel="stylesheet" href="popup.css" />
+    <script src="popup.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon32.png" alt="" width="26" height="26" />
+      <h1>Page to AI</h1>
+    </header>
+    <main>
+      <button type="button" data-mode="full" aria-labelledby="full-label" aria-describedby="full-help">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6" /></svg>
+        <span>
+          <strong id="full-label" data-i18n="fullPage">Full Page</strong>
+          <small id="full-help" data-i18n="fullPageHelp">Capture the entire webpage.</small>
+        </span>
+      </button>
+      <button type="button" data-mode="visible" aria-labelledby="visible-label" aria-describedby="visible-help">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M8 9h8v6H8z" /></svg>
+        <span>
+          <strong id="visible-label" data-i18n="visibleArea">Visible Area</strong>
+          <small id="visible-help" data-i18n="visibleAreaHelp">Capture what you see on screen.</small>
+        </span>
+      </button>
+    </main>
+  </body>
+</html>

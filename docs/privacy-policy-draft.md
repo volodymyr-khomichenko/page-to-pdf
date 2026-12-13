@@ -6,7 +6,7 @@ The Cloud network blocked access to the external policy page during development.
 
 ## English text
 
-Page to AI — Full Page Screenshot & PDF captures only a page you already have open when you activate the extension. Its `activeTab` permission provides temporary access to that tab. Its `debugger` permission lets Chrome scroll, capture, and stitch the visible page. The extension processes the screenshot on your device and never automatically sends screenshots to a server, website, or AI assistant. It requires neither an account nor an AI API key.
+Page to AI — Full Page Screenshot & PDF captures a page you already have open when you choose a capture mode or use the full-page shortcut. Its `activeTab` permission provides temporary access to that tab. Visible Area uses Chrome’s viewport capture at the current scroll position. The `debugger` permission lets Full Page scroll, capture, and stitch the page when needed. The extension processes the screenshot on your device and never automatically sends screenshots to a server, website, or AI assistant. It requires neither an account nor an AI API key.
 
 The extension stores up to five recent successful originals in IndexedDB in your Chrome profile, along with the screenshot title, dimensions, and date. The page address is excluded. A new successful capture replaces the oldest when the limit is reached. A failed capture stores a short error code separately. Use **Delete** in the result tab to remove the stored capture. Removing a stored capture leaves clipboard copies and downloaded files under your control.
 
@@ -14,7 +14,7 @@ Crop, Redact, and Zoom & Fit run locally. Applied redactions replace selected pi
 
 ## Український текст
 
-Page to AI — Full Page Screenshot & PDF знімає вебсторінку, яку ви вже відкрили, коли ви запускаєте розширення. Дозвіл `activeTab` надає тимчасовий доступ до цієї вкладки. Дозвіл `debugger` дає Chrome змогу прокручувати, знімати й зшивати сторінку. Розширення обробляє знімки на вашому пристрої й не надсилає їх автоматично на сервер, вебсайт або в ШІ-асистент. Обліковий запис і ключ API не потрібні.
+Page to AI — Full Page Screenshot & PDF знімає відкриту вебсторінку, коли ви вибираєте режим зйомки або використовуєте скорочення для зйомки всієї сторінки. Дозвіл `activeTab` надає тимчасовий доступ до вкладки. Режим «Видима область» знімає те, що видно у вкладці, без прокручування. Дозвіл `debugger` дає режиму «Уся сторінка» змогу прокручувати, знімати й зшивати сторінку за потреби. Розширення обробляє знімки на вашому пристрої й не надсилає їх автоматично на сервер, вебсайт або в ШІ-асистент. Обліковий запис і ключ API не потрібні.
 
 Розширення зберігає в IndexedDB у вашому профілі Chrome до п’яти останніх вдалих оригіналів із назвою, розмірами й датою знімка. Адреса сторінки не зберігається. Після досягнення ліміту новий вдалий знімок замінює найстаріший. Невдала спроба зберігається окремо як короткий код помилки. Кнопка «Видалити» у вкладці результату прибирає збережений знімок. Копії в буфері обміну й завантажені файли залишаються під вашим контролем.
 

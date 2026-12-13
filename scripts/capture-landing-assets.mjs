@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
 import { landingContent } from "../src/components/page-to-ai-copy.ts";
+import { openCapturePopup } from "./capture-popup.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = path.join(root, "src/assets/page-to-ai");
@@ -30,8 +31,6 @@ async function showcase(lang) {
   });
   try {
     const id = await browser.installExtension(path.join(root, "extension"));
-    const target = await browser.waitForTarget((item) => item.type() === "service_worker" && item.url().includes(id));
-    const worker = await target.worker();
     const source = await browser.newPage();
     await source.setViewport({ width: 1120, height: 680 });
     await source.goto(`http://127.0.0.1:${server.address().port}/`);
@@ -40,15 +39,16 @@ async function showcase(lang) {
     async function screenshot(page, name, clip) {
       await page.screenshot({ path: path.join(output, `${name}.webp`), type: "webp", quality: 88, clip });
     }
-    if (lang === "en") {
-      await screenshot(source, "capture", { x: 0, y: 0, width: 1120, height: 390 });
-    }
-    const captured = await worker.evaluate(async () => {
-      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      return globalThis.__capture(tab);
-    });
-    assert.ok(captured.id);
-    const resultTarget = await browser.waitForTarget((item) => item.url().includes(`result.html?id=${captured.id}`));
+    const frame = { x: 0, y: 0, width: 1120, height: 390 };
+    const dashboardFrame = await source.screenshot({ encoding: "base64", clip: frame });
+    const popup = await openCapturePopup(browser, id, source);
+    await popup.evaluate(async () => { await document.fonts.ready; });
+    const popupFrame = await popup.$eval("body", (body) => ({
+      x: 0, y: 0, width: body.offsetWidth, height: body.offsetHeight,
+    }));
+    const selector = await popup.screenshot({ encoding: "base64", clip: popupFrame });
+    await popup.click('[data-mode="full"]');
+    const resultTarget = await browser.waitForTarget((item) => item.url().includes(`chrome-extension://${id}/result.html?id=`));
     const result = await resultTarget.page();
     await result.bringToFront();
     await result.setViewport({ width: 1120, height: 700 });
@@ -119,6 +119,16 @@ async function showcase(lang) {
     await screenshot(result, `share-${lang}`, { x: 0, y: 0, width: 1120, height: 425 });
 
     const social = await browser.newPage();
+    await social.setViewport({ width: frame.width, height: frame.height });
+    await social.setContent(`<!doctype html><meta charset="utf-8"><style>
+      body{margin:0}
+      .selector{position:absolute;top:16px;right:20px;width:340px;border:1px solid #dce1ea;border-radius:3px;box-shadow:0 4px 12px #11182726}
+    </style>
+    <img src="data:image/png;base64,${dashboardFrame}" width="1120" height="390" alt="">
+    <img class="selector" src="data:image/png;base64,${selector}" alt="">`);
+    await social.evaluate(() => Promise.all(Array.from(document.images, (image) => image.decode())));
+    await screenshot(social, lang === "en" ? "capture" : "capture-uk", frame);
+
     await social.setViewport({ width: 1200, height: 630 });
     const [icon, dashboard, latin, cyrillic] = await Promise.all([
       fs.readFile(path.join(brand, "page-to-ai.svg"), "base64"),

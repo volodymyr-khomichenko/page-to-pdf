@@ -14,6 +14,8 @@ The landing and ZIP builder read the release version from `extension/manifest.js
 
 Run `npm run pack:extension -- <output-directory>` to produce the same manual archive with its SHA-256 file. The extract folder remains `page-to-pdf` so existing unpacked users can replace the files at their original path and reload the same extension in Chrome. This preserves the existing extension ID and its local storage. A separate unpack path can create a different Chrome ID.
 
+The 1.0.35 toolbar action opens the capture selector. Alt+Shift+Y defaults to the separate **Capture the full page** command. If Chrome leaves that command unassigned after updating from 1.0.34, assign Alt+Shift+Y under `chrome://extensions/shortcuts`.
+
 ## Release handoff
 
 The Product Studio QA gate governs production promotion, download replacement, and any Chrome Web Store submission. Prepare a separate Store-format archive for formal QA with `npm run pack:extension -- --store artifacts`. After a production build, the repository gate `CHROME_PATH=/path/to/chrome npm run test:release` compares both website archive URLs and the Store archive with the current source, then runs the required browser cases. The formal gate and external policy publication remain release-owner actions.

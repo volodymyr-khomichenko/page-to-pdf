@@ -25,7 +25,9 @@ export function packExtension({ root = repo, store = false } = {}) {
   const runtime = readdirSync(directory, { withFileTypes: true })
     .filter((entry) => entry.isFile() && /\.(js|css|html)$/.test(entry.name))
     .map((entry) => entry.name);
-  const files = new Set(["manifest.json", ...runtime, ...locales,
+  const fonts = ["roboto-latin-wght-normal.woff2", "roboto-cyrillic-wght-normal.woff2", "roboto-OFL.txt"]
+    .map((name) => `fonts/${name}`);
+  const files = new Set(["manifest.json", ...runtime, ...locales, ...fonts,
     ...Object.values(manifest.icons), ...Object.values(manifest.action.default_icon)]);
   if (!store) files.add("README.txt");
   const prefix = store ? "" : "page-to-pdf/";

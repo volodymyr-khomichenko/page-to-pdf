@@ -1,0 +1,69 @@
+@font-face {
+  font-family: Roboto;
+  src: url("fonts/roboto-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Roboto;
+  src: url("fonts/roboto-cyrillic-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+:root {
+  color-scheme: light;
+  --blue: #2449d8;
+  --ink: #111827;
+  --muted: #526071;
+  --line: #dce1ea;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  width: 284px;
+  margin: 0;
+  padding: 12px;
+  background: #fff;
+  color: var(--ink);
+  font: 400 14px/1.35 Roboto, Arial, sans-serif;
+}
+
+header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+h1 { margin: 0; font-size: 15px; }
+main { display: grid; gap: 8px; }
+
+button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) { border-color: var(--blue); background: #f4f6fa; }
+button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+button:disabled { cursor: default; }
+strong, small { display: block; }
+small { margin-top: 2px; color: var(--muted); font-size: 12px; }
+
+svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

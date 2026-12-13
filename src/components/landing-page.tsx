@@ -1,7 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowDownToLine, ArrowUpRight, ShieldCheck } from "lucide-react";
 import manifest from "../../extension/manifest.json";
-import capture from "@/assets/page-to-ai/capture.webp";
+import captureEn from "@/assets/page-to-ai/capture.webp";
+import captureUk from "@/assets/page-to-ai/capture-uk.webp";
 import prepareEn from "@/assets/page-to-ai/prepare-en.webp";
 import prepareUk from "@/assets/page-to-ai/prepare-uk.webp";
 import resultEn from "@/assets/page-to-ai/result-en.webp";
@@ -79,7 +80,7 @@ export function LandingPage({ lang }: { lang: Language }) {
   const copy = landingContent[lang];
   const images = screenshots[lang];
   const steps = [
-    { src: capture, width: 1120, height: 390 },
+    { src: lang === "uk" ? captureUk : captureEn, width: 1120, height: 390 },
     { src: images.prepare, width: 1120, height: 405 },
     { src: images.share, width: 1120, height: 425 },
   ];

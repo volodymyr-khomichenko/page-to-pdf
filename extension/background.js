@@ -293,10 +293,11 @@ async function captureThisTab(tab) {
   throwIfAborted(tab.id);
   const current = await chrome.tabs.get(tab.id);
   const [active] = await chrome.tabs.query({ active: true, windowId: current.windowId });
-  if (isForeignTab(tab.id, active?.id)) throw new Error(t("wrongTab"));
+  const switched = () => jobs.get(tab.id)?.switched;
+  if (switched() || isForeignTab(tab.id, active?.id)) throw new Error(t("wrongTab"));
   const dataUrl = await chrome.tabs.captureVisibleTab(current.windowId, { format: "png" });
   const [still] = await chrome.tabs.query({ active: true, windowId: current.windowId });
-  if (isForeignTab(tab.id, still?.id)) throw new Error(t("wrongTab"));
+  if (switched() || isForeignTab(tab.id, still?.id)) throw new Error(t("wrongTab"));
   const comma = String(dataUrl || "").indexOf(",");
   if (comma < 0) throw new Error(t("noImage"));
   return base64ToBytes(dataUrl.slice(comma + 1));
@@ -1216,7 +1217,38 @@ async function openResult(id) {
   });
 }
 
-async function capture(tab) {
+async function saveCapture(tab, shot, scroller, started, pageTruncated = false) {
+  const { image } = shot;
+  const captureMeta = {
+    path: shot.path,
+    scroller,
+    slices: shot.slices,
+    hidden: shot.hidden || [],
+    ms: Date.now() - started,
+  };
+  captureMeta.line = `path=${captureMeta.path} scroller=${captureMeta.scroller} slices=${captureMeta.slices} hidden=${captureMeta.hidden.join(",")} ms=${captureMeta.ms}`;
+  console.info("[page-to-pdf]", captureMeta.line);
+  const id = crypto.randomUUID();
+  const result = {
+    width: image.width,
+    height: image.height,
+    truncated: Boolean(pageTruncated || shot.truncated),
+    incomplete: Boolean(shot.incomplete),
+    capture: captureMeta,
+  };
+  await putShot(id, {
+    ...result,
+    blob: image.blob,
+    scaled: Boolean(image.scaled),
+    scaleReason: image.reason || "",
+    title: safeName(tab.title),
+    created: Date.now(),
+  });
+  await openResult(id);
+  return { id, ...result };
+}
+
+async function capture(tab, mode = "full") {
   if (!tab?.id) throw new Error(t("noTab"));
   if (captureLock) throw new Error(t("alreadyBusy"));
   const tabId = tab.id;
@@ -1238,6 +1270,17 @@ async function capture(tab) {
       throw new Error(t("blockedPage"));
     }
     throwIfAborted(tabId);
+    if (mode === "visible") {
+      if (!tab.url) throw new Error(t("blockedPage"));
+      jobs.set(tabId, { url: tab.url, visibleWindowId: tab.windowId });
+      const started = Date.now();
+      const bytes = await captureThisTab(tab);
+      throwIfAborted(tabId);
+      const size = pngSize(bytes);
+      if (!size?.width || !size.height) throw new Error(t("noImage"));
+      const image = { ...size, blob: new Blob([bytes], { type: "image/png" }) };
+      return await saveCapture(tab, { image, slices: 1, path: "visible-area" }, "viewport", started);
+    }
     await attach(tabId);
     prepared = true;
     const job = { url: tab.url || tab.pendingUrl || "", navigated: false };
@@ -1275,33 +1318,9 @@ async function capture(tab) {
       await detach(tabId);
     }
     if (!shot) shot = await scrollStitch(tab, info.cssHeight, info);
-    const image = shot.image;
-    const captureMeta = {
-      path: shot.path,
-      scroller: info.scroller || "document",
-      slices: shot.slices,
-      hidden: shot.hidden || [],
-      ms: Date.now() - started,
-    };
-    captureMeta.line = `path=${captureMeta.path} scroller=${captureMeta.scroller} slices=${captureMeta.slices} hidden=${captureMeta.hidden.join(",")} ms=${captureMeta.ms}`;
-    console.info("[page-to-pdf]", captureMeta.line);
     await assertSameDocument(tabId, job.docUrl);
     throwIfAborted(tabId);
-    const id = crypto.randomUUID();
-    await putShot(id, {
-      blob: image.blob,
-      width: image.width,
-      height: image.height,
-      scaled: image.scaled,
-      scaleReason: image.reason || "",
-      truncated: Boolean(info.truncated || shot.truncated),
-      incomplete: Boolean(shot.incomplete),
-      title: safeName(tab.title),
-      created: Date.now(),
-      capture: captureMeta,
-    });
-    await openResult(id);
-    return { id, width: image.width, height: image.height, capture: captureMeta, incomplete: Boolean(shot.incomplete), truncated: Boolean(info.truncated || shot.truncated) };
+    return await saveCapture(tab, shot, info.scroller || "document", started, info.truncated);
   } finally {
     if (prepared) {
       try {
@@ -1361,22 +1380,48 @@ globalThis.__capture = capture;
 globalThis.__assertOwnTab = assertOwnTab;
 globalThis.__captureVisible = captureThisTab;
 
-chrome.action.onClicked.addListener((tab) => {
-  capture(tab).catch(async (error) => {
+function requestCapture(tab, mode) {
+  if (captureLock) return;
+  capture(tab, mode).catch(async (error) => {
     const id = crypto.randomUUID();
     const message = humanError(error);
     try {
-      await putShot(id, { errorCode: sanitizeStoredError(message), title: safeName(tab.title), created: Date.now() });
+      await putShot(id, { errorCode: sanitizeStoredError(message), title: safeName(tab?.title), created: Date.now() });
       await openResult(id);
     } catch {
       /* nowhere to report */
     }
   });
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("popup.html")) return;
+  if (message?.type !== "capture" || !["full", "visible"].includes(message.mode)) return;
+  requestCapture({ id: message.tabId }, message.mode);
+  sendResponse();
+});
+
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command !== "capture-full-page") return;
+  if (tab?.id) {
+    requestCapture(tab, "full");
+  } else {
+    chrome.tabs.query({ active: true, lastFocusedWindow: true })
+      .then(([active]) => requestCapture(active, "full")).catch(() => {});
+  }
+});
+
+chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
+  const job = jobs.get(captureLock);
+  if (job?.visibleWindowId === windowId && captureLock !== tabId) job.switched = true;
 });
 
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   const job = jobs.get(tabId);
-  if (!job || !info.url || sameDocumentUrl(info.url, job.url)) return;
+  if (!job) return;
+  const changedUrl = info.url && !sameDocumentUrl(info.url, job.url);
+  const visibleReload = job.visibleWindowId != null && info.status === "loading";
+  if (!changedUrl && !visibleReload) return;
   job.navigated = true;
   aborted.add(tabId);
 });

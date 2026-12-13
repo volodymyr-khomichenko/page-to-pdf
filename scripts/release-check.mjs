@@ -45,10 +45,11 @@ function extractStoreZip() {
   if (packedManifest.version !== manifest.version) fail(`Store zip is ${packedManifest.version}, source is ${manifest.version}`);
   const permissions = [...(packedManifest.permissions || [])].sort();
   if (permissions.join(",") !== "activeTab,debugger") {
-    fail(`Store zip permissions are ${permissions.join(", ") || "empty"}. debugger is required. There is no alarms permission and no debugger-free fallback.`);
+    fail(`Store zip permissions are ${permissions.join(", ") || "empty"}. Expected activeTab for the selected tab and debugger for Full Page.`);
   }
-  const shortcut = packedManifest.commands?._execute_action?.suggested_key?.default;
+  const shortcut = packedManifest.commands?.["capture-full-page"]?.suggested_key?.default;
   if (shortcut !== "Alt+Shift+Y") fail(`Store zip shortcut is ${shortcut || "missing"}.`);
+  if (packedManifest.action?.default_popup !== "popup.html") fail("Store zip is missing the capture selector.");
   const background = fs.readFileSync(path.join(dir, "background.js"), "utf8");
   if (!background.includes("planOutputSize") || background.includes("fitCaptureSize")) {
     fail("Store zip is not the native-resolution capture build.");

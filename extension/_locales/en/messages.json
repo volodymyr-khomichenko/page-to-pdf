@@ -4,16 +4,32 @@
     "description": "Extension name. Same in every language."
   },
   "appDesc": {
-    "message": "Capture full webpages, crop and redact locally, then copy an image or export PNG or PDF.",
+    "message": "Capture the full webpage or visible area, crop and redact locally, then copy the image or export PNG or PDF.",
     "description": "Store description, 132 characters or fewer."
   },
   "actionTitle": {
-    "message": "Page to AI — Capture full page",
+    "message": "Page to AI — Choose capture mode",
     "description": "Toolbar tooltip."
   },
   "commandDesc": {
     "message": "Capture the full page",
     "description": "Keyboard shortcut description."
+  },
+  "fullPage": {
+    "message": "Full Page",
+    "description": "Full-page capture option in the popup."
+  },
+  "fullPageHelp": {
+    "message": "Capture the entire webpage.",
+    "description": "Full-page capture option description."
+  },
+  "visibleArea": {
+    "message": "Visible Area",
+    "description": "Visible-area capture option in the popup."
+  },
+  "visibleAreaHelp": {
+    "message": "Capture what you see on screen.",
+    "description": "Visible-area capture option description."
   },
   "resultTitle": {
     "message": "Page to AI — Page screenshot",
@@ -204,11 +220,11 @@
     "description": "captureVisibleTab would have photographed a different tab."
   },
   "captureInterrupted": {
-    "message": "The capture was interrupted. Click the icon again and leave the Chrome bar open until the page is finished.",
+    "message": "The capture was interrupted. Choose Full Page again and leave the Chrome bar open until the page is finished.",
     "description": "Debugger was detached."
   },
   "visibleDenied": {
-    "message": "Chrome did not allow a capture of the visible area. Reload the page and click the icon again.",
+    "message": "Chrome did not allow a capture of the visible area. Reload the page and try again.",
     "description": "Visible-tab capture was denied."
   },
   "pageFallback": {

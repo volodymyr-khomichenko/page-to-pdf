@@ -11,9 +11,14 @@ test("candidate ZIPs preserve the manual upgrade path and the Store layout", () 
   assert.equal(manual.name, `page-to-ai-${manual.manifest.version}.zip`);
   assert.equal(manual.manifest.version_name, manual.manifest.version);
   assert.equal(manual.manifest.name, "Page to AI — Full Page Screenshot & PDF");
+  assert.equal(manual.manifest.action.default_popup, "popup.html");
 
   const manualEntries = unzipSync(manual.bytes);
   const storeEntries = unzipSync(store.bytes);
+  for (const file of ["popup.html", "popup.css", "popup.js", "fonts/roboto-latin-wght-normal.woff2",
+    "fonts/roboto-cyrillic-wght-normal.woff2", "fonts/roboto-OFL.txt"]) {
+    assert.ok(storeEntries[file], `Missing packaged selector asset: ${file}`);
+  }
   assert.deepEqual(Object.keys(manualEntries).sort(), [
     ...Object.keys(storeEntries).map((name) => `page-to-pdf/${name}`),
     "page-to-pdf/README.txt",

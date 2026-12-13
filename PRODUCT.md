@@ -20,7 +20,7 @@ Analysts, researchers, marketers, support and operations teams, and other freque
 
 ## Core journey
 
-1. Open a page you can already access in Chrome and start a full-page capture.
+1. Open a page you can already access in Chrome. Click the Page to AI icon and choose **Full Page** or **Visible Area**. Use **Alt+Shift+Y** to capture the full page directly.
 2. Review the screenshot in the result tab. Use **Fit**, **100%**, or the zoom buttons to check readability. Use **Crop** to remove irrelevant areas and **Redact** to conceal sensitive content before sharing.
 3. Choose **Copy** in the PNG group to place the image on the clipboard at the available capture resolution. Paste it into the AI chat you choose. If clipboard access fails, download the PNG and attach it yourself.
 4. Use a single-page PDF to keep the entire image on one sheet or A4 to read it across standard-size sheets. Use **Delete** to remove the screenshot stored by the extension.
@@ -36,6 +36,7 @@ Analysts, researchers, marketers, support and operations teams, and other freque
 ## Approved first-release scope
 
 - Full-page visual capture of the active tab, including supported nested scrollers. Keep fixed bottom overlays from obscuring content and keep in-flow sticky footers at their natural position.
+- Visible-area capture takes a single PNG of the active tab at its current scroll position. Both capture modes open the same result tab with editing and export controls.
 - A compact result view with a screenshot preview, title and dimensions, two export groups, and local privacy and deletion controls. Support English and Ukrainian, keyboard navigation, and narrow windows.
 - Copy PNG as the primary handoff. PNG download, single-page PDF, and multi-page A4 PDF all use the current preview.
 - An optional, local rectangular crop keeps the selected source pixels. The original stays intact and the crop lasts for the current result tab session.
