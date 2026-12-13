@@ -338,7 +338,7 @@ main { padding: 12px clamp(8px, 1.5vw, 24px) 32px; }
   pointer-events: auto;
 }
 
-.crop-handles button::before {
+.crop-handles [data-resize]::before {
   content: "";
   width: 10px;
   height: 10px;
@@ -347,11 +347,17 @@ main { padding: 12px clamp(8px, 1.5vw, 24px) 32px; }
   background: var(--paper);
 }
 
-[data-corner="nw"] { top: 0; left: 0; transform: translate(-25%, -25%); cursor: nwse-resize; }
-[data-corner="ne"] { top: 0; right: 0; transform: translate(25%, -25%); cursor: nesw-resize; }
-[data-corner="sw"] { bottom: 0; left: 0; transform: translate(-25%, 25%); cursor: nesw-resize; }
-[data-corner="se"] { bottom: 0; right: 0; transform: translate(25%, 25%); cursor: nwse-resize; }
-.crop-handles button:focus-visible { z-index: 1; }
+.crop-handles [data-move] { inset: 0; width: 100%; min-height: 0; cursor: move; }
+.crop-handles [data-move]:focus-visible { outline-offset: -2px; }
+[data-resize="nw"] { top: 0; left: 0; transform: translate(-25%, -25%); cursor: nwse-resize; }
+[data-resize="n"] { top: 0; left: 50%; transform: translate(-50%, -25%); cursor: ns-resize; }
+[data-resize="ne"] { top: 0; right: 0; transform: translate(25%, -25%); cursor: nesw-resize; }
+[data-resize="e"] { top: 50%; right: 0; transform: translate(25%, -50%); cursor: ew-resize; }
+[data-resize="se"] { bottom: 0; right: 0; transform: translate(25%, 25%); cursor: nwse-resize; }
+[data-resize="s"] { bottom: 0; left: 50%; transform: translate(-50%, 25%); cursor: ns-resize; }
+[data-resize="sw"] { bottom: 0; left: 0; transform: translate(-25%, 25%); cursor: nesw-resize; }
+[data-resize="w"] { top: 50%; left: 0; transform: translate(-25%, -50%); cursor: ew-resize; }
+.crop-handles [data-resize]:focus-visible { z-index: 1; }
 
 .error {
   max-width: 560px;
@@ -402,5 +408,5 @@ main { padding: 12px clamp(8px, 1.5vw, 24px) 32px; }
   button, summary { border-color: ButtonText; }
   :focus-visible { outline-color: Highlight; }
   .crop-handles { outline: 1px solid Highlight; }
-  .crop-handles button::before { border-color: ButtonText; }
+  .crop-handles [data-resize]::before { border-color: ButtonText; }
 }

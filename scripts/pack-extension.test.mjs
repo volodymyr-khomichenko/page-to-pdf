@@ -15,8 +15,10 @@ test("candidate ZIPs preserve the manual upgrade path and the Store layout", () 
 
   const manualEntries = unzipSync(manual.bytes);
   const storeEntries = unzipSync(store.bytes);
+  assert.deepEqual(Object.keys(storeEntries).filter((file) => file.startsWith("_locales/")),
+    ["_locales/en/messages.json"]);
   for (const file of ["popup.html", "popup.css", "popup.js", "fonts/roboto-latin-wght-normal.woff2",
-    "fonts/roboto-cyrillic-wght-normal.woff2", "fonts/roboto-OFL.txt"]) {
+    "fonts/roboto-OFL.txt"]) {
     assert.ok(storeEntries[file], `Missing packaged selector asset: ${file}`);
   }
   assert.deepEqual(Object.keys(manualEntries).sort(), [

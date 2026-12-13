@@ -1,4 +1,4 @@
-import { createRootRoute, HeadContent, Outlet, Scripts, useRouterState } from "@tanstack/react-router";
+import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import appCss from "../styles.css?url";
@@ -20,10 +20,8 @@ export const Route = createRootRoute({
 });
 
 function RootDocument() {
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const lang = pathname === "/uk" || pathname.startsWith("/uk/") ? "uk" : "en";
   return (
-    <html lang={lang} suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>

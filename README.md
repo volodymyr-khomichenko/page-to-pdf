@@ -1,35 +1,30 @@
 # Page to AI — Full Page Screenshot & PDF
 
-**Від вебсторінки до ШІ за кілька секунд.** Це розширення Chrome для тих, хто регулярно працює з ШІ. Зніміть сторінку, яку вже відкрито в браузері, перевірте результат і натисніть «Копіювати» в групі PNG. Вставте зображення у вибраний чат через Ctrl+V або Cmd+V на macOS. Якщо потрібен файл, завантажте PNG або PDF і додайте його вручну. Обробка відбувається локально.
+**From webpage to AI in seconds.** Capture an open webpage in Chrome, prepare the image, and paste it into your chosen AI chat or save it as PNG or PDF. Processing takes place in Chrome.
 
-Опис продукту наведено в [PRODUCT.md](PRODUCT.md). Англійська сторінка відкривається на `/`, українська — на `/uk`. Версія сайту й ZIP береться з `extension/manifest.json`. [Локальний перегляд і підготовка релізу](docs/landing-preview.md).
+Page to AI uses English across the extension, website, and product materials. The [product requirements](PRODUCT.md) describe the workflow and language standard. The landing page is at `/`, and its displayed version and ZIP come from `extension/manifest.json`. See the [release candidate and staging guide](docs/landing-preview.md).
 
-## Постійна перевірка розробки
+## Capture and prepare
 
-Після кожної ітерації виконайте перевірку типів і тести в Chrome, зафіксуйте перевірені зміни та надішліть їх у GitHub. Оновіть гілку `staging` до цього коміту. CI повторить тести й перевірить, що єдина кнопка англомовної сторінки попереднього перегляду завантажує ZIP із цього коміту. Vercel дочекається перевірок для цього коміту й оновить постійне захищене посилання після успішної збірки. У звіті вкажіть URL, версію, SHA коміту та результати. Попередні вдалі збірки доступні для відновлення. [Налаштування та відновлення](docs/development-staging.md)
+- Click the Page to AI icon and choose **Full Page** or **Visible Area**. Visible Area captures the current viewport at its scroll position. Alt+Shift+Y captures the full page directly.
+- Full Page keeps sticky headers and sidebars from repeating. Fixed lower overlays are hidden during capture, and an in-flow sticky footer appears once at its natural position.
+- In **Crop**, drag to select a rectangle, resize it from any corner or edge midpoint, or move it by dragging inside. **Apply** uses the selected source pixels in all exports. **Reset crop** restores the original when the image has no applied redactions. [Crop details](docs/crop.md)
+- **Redact** replaces selected areas with opaque black pixels in the working image. Restoring the original requires confirmation, including after a reload. [Redaction details](docs/redact.md)
+- **Zoom & Fit** changes the preview scale from 10% to 400% and stays available while editing. All exports use the current image at its available resolution. [Zoom details](docs/zoom.md)
+- Use **Copy** to paste the current image into an app that accepts images, or download a PNG, a single-page PDF, or a multi-page A4 PDF. [PDF details](docs/pdf.md)
 
-## Що вже зроблено
+## Install or update
 
-- Натисніть іконку Page to AI й виберіть «Уся сторінка» або «Видима область». «Видима область» знімає поточний вигляд вкладки без прокручування. Alt+Shift+Y одразу знімає всю сторінку.
-- Під час зйомки всієї сторінки липка шапка і бічна колонка видимі зверху один раз.
-- Закріплені нижні панелі, які перекривають сторінку, приховуються під час зйомки. Липкий футер, що має власне місце в документі, з’являється там один раз.
-- Завантаження PNG, PDF однією сторінкою і PDF аркушами A4. PDF зберігає доступну роздільність зображення, а зазвичай і точні кольори пікселів. Про обмеження розміру повідомляє сторінка результату. [Як працює експорт PDF](docs/pdf.md).
-- Перегляд за шириною вікна, у масштабі 100% або зі зміною масштабу від 10% до 400%. Масштаб доступний і під час редагування та не змінює файли експорту. [Технічний опис](docs/zoom.md).
-- «Обрізати» залишає вибрану прямокутну область зі збереженням її пікселів. Після «Застосувати» копіювання та всі формати експорту використовують обрізане зображення. «Скинути обрізання» відновлює оригінал, якщо на знімку немає прихованих областей. Обрізання діє в поточній вкладці. [Технічний опис](docs/crop.md).
-- «Приховати» зафарбовує вибрані області непрозорим чорним у зображенні для копіювання та експорту. Оригінал лишається в браузері. Після приховування для повернення до оригіналу потрібне підтвердження, зокрема після перезавантаження вкладки. [Технічний опис](docs/redact.md).
-- На сторінці результату панель має три групи: PDF («Одна сторінка», A4), PNG («Завантажити», «Копіювати») і керування знімком («Конфіденційність», «Видалити»). «Копіювати» — основна дія. Вона кладе поточний PNG у буфер у доступній роздільній здатності й показує, як вставити його в чат із ШІ. Якщо буфер недоступний, можна завантажити PNG вручну.
-- Знімок можна вставити з буфера або додати як файл у будь-яку програму, що приймає зображення. Розширення не відкриває сайти й не надсилає зображення.
-- Локальна перевірка на довгій сторінці: знімок вищий за вікно, початок і кінець на місці, обидва PDF відкриваються.
-- Інструкція, як поставити собі через `chrome://extensions` і як пізніше опублікувати в магазині.
+1. Download and extract the ZIP.
+2. Open `chrome://extensions` in desktop Chrome and enable Developer mode.
+3. Choose **Load unpacked** and select the extracted `page-to-pdf` folder.
 
-## Встановлення та оновлення
+For an unpacked update, replace the entire contents of the existing installation folder with the extracted files, then select **Reload** in Chrome. Keep the folder path so Chrome retains the extension ID and saved screenshots. After a move from 1.0.34, Chrome may require reassigning Alt+Shift+Y to **Capture the full page** in `chrome://extensions/shortcuts`.
 
-1. Завантажте й розпакуйте ZIP.
-2. Відкрийте `chrome://extensions` у Chrome на комп’ютері та ввімкніть режим розробника.
-3. Натисніть «Завантажити розпаковане» й виберіть папку `page-to-pdf`.
+## Privacy
 
-Щоб оновити наявне розпаковане розширення, замініть файли в тій самій папці й натисніть «Перезавантажити». Chrome збереже ідентифікатор розширення та його локальні знімки. Підготовлену збірку можна публікувати після обов’язкової перевірки Product Studio.
+The extension processes screenshots locally and keeps up to five successful captures in Chrome. **Delete** removes the saved capture. Clipboard copies and downloaded files stay under your control. [Privacy policy draft](docs/privacy-policy-draft.md)
 
-## Конфіденційність
+## Development workflow
 
-Знімки обробляються й зберігаються в цьому браузері. Розширення зберігає до п’яти останніх вдалих знімків. «Видалити» прибирає знімок зі сховища браузера. Буфер обміну та завантажені файли зберігаються окремо. [Проєкт оновлення політики конфіденційності](docs/privacy-policy-draft.md).
+Run typecheck and Chrome development tests before committing changes. Advance `staging` to the verified revision. GitHub Actions repeats the checks and verifies the website and ZIP from the same commit. A successful Vercel build updates the protected Preview. Report the URL, version, commit SHA, and results. Prior successful deployments are available for rollback. [Staging setup and rollback](docs/development-staging.md)

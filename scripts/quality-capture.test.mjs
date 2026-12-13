@@ -321,7 +321,7 @@ test("native pixels on 1262×24000, 2400×7300, and 900×7000", { timeout: 30000
     const legacy = await browser.newPage();
     await legacy.goto(`chrome-extension://${extensionId}/result.html?id=legacy`, { waitUntil: "load" });
     await legacy.waitForFunction(
-      () => /Couldn't capture the page|Не вдалося зняти/i.test(document.body.innerText),
+      () => /Couldn't capture the page/i.test(document.body.innerText),
       { timeout: 15000 },
     );
     const legacyText = await legacy.evaluate(() => document.body.innerText);

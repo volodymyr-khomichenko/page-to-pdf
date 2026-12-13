@@ -1,4 +1,3 @@
-document.documentElement.lang = chrome.i18n.getUILanguage();
 for (const text of document.querySelectorAll("[data-i18n]")) {
   text.textContent = chrome.i18n.getMessage(text.dataset.i18n) || text.textContent;
 }

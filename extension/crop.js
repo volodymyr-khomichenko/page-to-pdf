@@ -51,6 +51,7 @@ const arrows = {
 
 export function createRectangleSelection(surface, { onChange, onCommit }) {
   const handles = surface.querySelector(".crop-handles");
+  const moveHandle = surface.querySelector("[data-move]");
   let image = null;
   let bar = null;
   let multiple = false;
@@ -63,6 +64,7 @@ export function createRectangleSelection(surface, { onChange, onCommit }) {
   function render() {
     const size = cropSize(rect);
     handles.hidden = !size.width || !size.height;
+    moveHandle.hidden = multiple || handles.hidden || (size.width === width && size.height === height);
     const edges = handles.hidden ? { left: 0, top: 0, right: 0, bottom: 0 } : rect;
     surface.style.setProperty("--left", `${100 * edges.left / width}%`);
     surface.style.setProperty("--right", `${100 * edges.right / width}%`);
@@ -79,19 +81,30 @@ export function createRectangleSelection(surface, { onChange, onCommit }) {
     };
   }
 
-  function resize(previous, corner, dx, dy) {
+  function resize(previous, direction, dx, dy) {
     const next = { ...previous };
-    if (corner.includes("w")) next.left = clamp(previous.left + dx, 0, previous.right - 1);
-    else next.right = clamp(previous.right + dx, previous.left + 1, width);
-    if (corner.includes("n")) next.top = clamp(previous.top + dy, 0, previous.bottom - 1);
-    else next.bottom = clamp(previous.bottom + dy, previous.top + 1, height);
+    if (direction.includes("w")) next.left = clamp(previous.left + dx, 0, previous.right - 1);
+    if (direction.includes("e")) next.right = clamp(previous.right + dx, previous.left + 1, width);
+    if (direction.includes("n")) next.top = clamp(previous.top + dy, 0, previous.bottom - 1);
+    if (direction.includes("s")) next.bottom = clamp(previous.bottom + dy, previous.top + 1, height);
     return next;
+  }
+
+  function move(previous, dx, dy) {
+    const size = cropSize(previous);
+    const left = clamp(previous.left + dx, 0, width - size.width);
+    const top = clamp(previous.top + dy, 0, height - size.height);
+    return { left, top, right: left + size.width, bottom: top + size.height };
   }
 
   function updateDrag() {
     const end = point(drag.last);
-    const { start, corner, previous } = drag;
-    rect = corner ? resize(previous, corner, end.x - start.x, end.y - start.y) : rectangle(start, end);
+    const { start, direction, moving, previous } = drag;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    if (direction) rect = resize(previous, direction, dx, dy);
+    else if (moving) rect = move(previous, dx, dy);
+    else rect = rectangle(start, end);
     render();
   }
 
@@ -135,17 +148,18 @@ export function createRectangleSelection(surface, { onChange, onCommit }) {
 
   surface.addEventListener("pointerdown", (event) => {
     if (surface.inert || drag || !event.isPrimary || event.button !== 0) return;
-    const handle = event.target.closest("[data-corner]");
+    const handle = event.target.closest("[data-resize], [data-move]");
     drag = {
       id: event.pointerId,
       start: point(event),
       last: event,
       previous: rect,
-      corner: handle?.dataset.corner,
+      direction: handle?.dataset.resize,
+      moving: handle === moveHandle,
     };
     surface.setPointerCapture(event.pointerId);
     handle?.focus({ preventScroll: true });
-    if (!drag.corner) updateDrag();
+    if (!handle) updateDrag();
     frame = requestAnimationFrame(scrollNearEdge);
     event.preventDefault();
   });
@@ -175,10 +189,11 @@ export function createRectangleSelection(surface, { onChange, onCommit }) {
   }, { passive: true });
 
   surface.addEventListener("keydown", (event) => {
-    const corner = event.target.dataset.corner;
+    const direction = event.target.dataset.resize;
+    const moving = event.target === moveHandle;
     if (multiple && !drag && event.key === "Enter") {
       event.preventDefault();
-      if (corner) {
+      if (direction) {
         commit();
         surface.focus({ preventScroll: true });
       } else if (!rect || !cropSize(rect).width || !cropSize(rect).height) {
@@ -188,15 +203,17 @@ export function createRectangleSelection(surface, { onChange, onCommit }) {
         }).y);
         rect = { left: 0, top, right: Math.max(1, Math.round(width / 8)), bottom: Math.min(height, top + 80) };
         render();
-        handles.querySelector('[data-corner="se"]').focus();
+        handles.querySelector('[data-resize="se"]').focus();
       }
       return;
     }
     const delta = arrows[event.key];
-    if (!delta || !corner || drag) return;
+    if (!delta || (!direction && !moving) || drag) return;
     event.preventDefault();
     const step = event.shiftKey ? 100 : 1;
-    rect = resize(rect, corner, delta[0] * step, delta[1] * step);
+    const dx = delta[0] * step;
+    const dy = delta[1] * step;
+    rect = moving ? move(rect, dx, dy) : resize(rect, direction, dx, dy);
     render();
   });
 
@@ -209,6 +226,7 @@ export function createRectangleSelection(surface, { onChange, onCommit }) {
       height = image.naturalHeight;
       rect = multiple ? null : { left: 0, top: 0, right: width, bottom: height };
       surface.dataset.mode = multiple ? "redact" : "crop";
+      for (const edge of handles.querySelectorAll("[data-edge]")) edge.hidden = multiple;
       const help = multiple ? "redact-help redact-count" : "crop-help crop-dimensions";
       surface.setAttribute("aria-describedby", help);
       handles.setAttribute("aria-describedby", help);

@@ -19,15 +19,15 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 
-async function showcase(lang) {
+async function showcase() {
   const browser = await puppeteer.launch({
     executablePath: process.env.CHROME_PATH,
     pipe: true,
     headless: false,
     enableExtensions: true,
-    env: { ...process.env, LANG: lang === "uk" ? "uk_UA.UTF-8" : "en_US.UTF-8" },
+    env: { ...process.env, LANG: "en_US.UTF-8" },
     args: ["--headless=new", "--no-sandbox", "--silent-debugger-extension-api",
-      "--disable-background-networking", `--lang=${lang}`, `--accept-lang=${lang}`],
+      "--disable-background-networking", "--lang=en-US", "--accept-lang=en-US"],
   });
   try {
     const id = await browser.installExtension(path.join(root, "extension"));
@@ -59,22 +59,20 @@ async function showcase(lang) {
     });
     assert.ok(image.height > 680, "Expected a full-page result");
     const build = await result.evaluate(() => ({
-      locale: chrome.i18n.getUILanguage(),
+      locale: document.documentElement.lang,
       version: chrome.runtime.getManifest().version,
       name: chrome.runtime.getManifest().name,
       title: document.title,
     }));
-    assert.ok(build.locale.startsWith(lang));
+    assert.equal(build.locale, "en");
     assert.equal(build.version, manifest.version);
     assert.equal(build.name, manifest.name);
     assert.match(build.title, /^Page to AI/);
     console.log(JSON.stringify(build));
-    await screenshot(result, `result-${lang}`, { x: 0, y: 0, width: 1120, height: 696 });
-    if (lang === "en") {
-      await result.setViewport({ width: 1280, height: 800 });
-      await result.screenshot({ path: path.join(store, "screenshot-1280x800.png") });
-      await result.setViewport({ width: 1120, height: 700 });
-    }
+    await screenshot(result, "result-en", { x: 0, y: 0, width: 1120, height: 696 });
+    await result.setViewport({ width: 1280, height: 800 });
+    await result.screenshot({ path: path.join(store, "screenshot-1280x800.png") });
+    await result.setViewport({ width: 1120, height: 700 });
 
     await result.click("#crop");
     const cropBox = await result.$eval("#shot", (node) => {
@@ -83,7 +81,7 @@ async function showcase(lang) {
     });
     await result.mouse.move(cropBox.left + 31, cropBox.top + 72);
     await result.mouse.down();
-    await result.mouse.move(cropBox.left + cropBox.width - 31, cropBox.top + 513, { steps: 8 });
+    await result.mouse.move(cropBox.left + cropBox.width - 31, cropBox.top + 260, { steps: 8 });
     await result.mouse.up();
     await result.waitForSelector("#crop-apply:not(:disabled)");
     await result.evaluate(() => window.scrollTo(0, 0));
@@ -96,8 +94,16 @@ async function showcase(lang) {
     });
     assert.ok(instruction.left >= prepareClip.x && instruction.right <= prepareClip.x + prepareClip.width &&
       instruction.top >= prepareClip.y && instruction.bottom <= prepareClip.y + prepareClip.height,
-    `Crop instruction is outside the ${lang} screenshot`);
-    await screenshot(result, `prepare-${lang}`, prepareClip);
+    "Crop instruction is outside the screenshot");
+    const handles = await result.$$eval(".crop-handles [data-resize]", (buttons) => buttons.map((button) => {
+      const { left, top, right, bottom } = button.getBoundingClientRect();
+      return { left, top, right, bottom };
+    }));
+    assert.equal(handles.length, 8);
+    assert.ok(handles.every(({ left, top, right, bottom }) =>
+      left >= prepareClip.x && right <= prepareClip.x + prepareClip.width &&
+      top >= prepareClip.y && bottom <= prepareClip.y + prepareClip.height), "Crop handles are outside the screenshot");
+    await screenshot(result, "prepare-en", prepareClip);
     await result.click("#crop-cancel");
 
     await result.click("#redact");
@@ -115,8 +121,8 @@ async function showcase(lang) {
     const origin = `chrome-extension://${id}`;
     await browser.defaultBrowserContext().overridePermissions(origin, ["clipboard-read", "clipboard-write"]);
     await result.click("#copy");
-    await result.waitForFunction(() => /Image copied|Зображення скопійовано/i.test(document.querySelector("#status").textContent));
-    await screenshot(result, `share-${lang}`, { x: 0, y: 0, width: 1120, height: 425 });
+    await result.waitForFunction(() => /Image copied/i.test(document.querySelector("#status").textContent));
+    await screenshot(result, "share-en", { x: 0, y: 0, width: 1120, height: 425 });
 
     const social = await browser.newPage();
     await social.setViewport({ width: frame.width, height: frame.height });
@@ -127,24 +133,21 @@ async function showcase(lang) {
     <img src="data:image/png;base64,${dashboardFrame}" width="1120" height="390" alt="">
     <img class="selector" src="data:image/png;base64,${selector}" alt="">`);
     await social.evaluate(() => Promise.all(Array.from(document.images, (image) => image.decode())));
-    await screenshot(social, lang === "en" ? "capture" : "capture-uk", frame);
+    await screenshot(social, "capture", frame);
 
     await social.setViewport({ width: 1200, height: 630 });
-    const [icon, dashboard, latin, cyrillic] = await Promise.all([
+    const [icon, dashboard, latin] = await Promise.all([
       fs.readFile(path.join(brand, "page-to-ai.svg"), "base64"),
-      fs.readFile(path.join(output, `result-${lang}.webp`), "base64"),
+      fs.readFile(path.join(output, "result-en.webp"), "base64"),
       fs.readFile(path.join(output, "roboto-latin-wght-normal.woff2"), "base64"),
-      fs.readFile(path.join(output, "roboto-cyrillic-wght-normal.woff2"), "base64"),
     ]);
-    const [line, emphasis] = landingContent[lang].headline;
-    await social.setContent(`<!doctype html><html lang="${lang}"><meta charset="utf-8"><style>
+    const [line, emphasis] = landingContent.headline;
+    await social.setContent(`<!doctype html><html lang="en"><meta charset="utf-8"><style>
       @font-face{font-family:Roboto;src:url(data:font/woff2;base64,${latin});font-weight:100 900}
-      @font-face{font-family:Roboto;src:url(data:font/woff2;base64,${cyrillic});font-weight:100 900;unicode-range:U+0400-052F}
       *{box-sizing:border-box}
       body{margin:0;font:700 32px/1.12 Roboto,Arial,sans-serif;color:#111827;background:white}
       .brand{margin:55px 56px 0;display:flex;align-items:center;gap:13px}
       h1{width:480px;margin:66px 0 0 56px;font-size:64px;letter-spacing:-.05em}
-      html[lang=uk] h1{font-size:53px}
       h1 span{display:block;color:#2449d8}
       .result{position:absolute;left:530px;top:124px;width:620px;padding:10px;background:#f7f9fd;border:1px solid #dce1ea;border-radius:3px}
       .result img{display:block;width:100%;border:1px solid #dce1ea;border-radius:3px}
@@ -156,32 +159,30 @@ async function showcase(lang) {
       await document.fonts.ready;
       await Promise.all(Array.from(document.images, (image) => image.decode()));
     });
-    await social.screenshot({ path: path.join(output, `social-${lang}.jpg`), type: "jpeg", quality: 90 });
-    if (lang === "en") {
-      await social.screenshot({ path: path.join(root, "public/og.png") });
+    await social.screenshot({ path: path.join(output, "social-en.jpg"), type: "jpeg", quality: 90 });
+    await social.screenshot({ path: path.join(root, "public/og.png") });
 
-      const [promo, illustration] = await Promise.all([
-        fs.readFile(path.join(brand, "promo-440x280.svg"), "utf8"),
-        fs.readFile(path.join(brand, "dashboard-preview.svg"), "base64"),
-      ]);
-      await social.setViewport({ width: 440, height: 280 });
-      await social.setContent(`<!doctype html><meta charset="utf-8"><style>
-        @font-face{font-family:Roboto;src:url(data:font/woff2;base64,${latin});font-weight:100 900}
-        body{margin:0}svg{display:block}
-      </style>${promo.replace('href="page-to-ai.svg"', `href="data:image/svg+xml;base64,${icon}"`)
-        .replace('href="dashboard-preview.svg"', `href="data:image/svg+xml;base64,${illustration}"`)}`);
-      await social.evaluate(() => document.fonts.ready);
-      const storePromo = path.join(store, "promo-small-440x280.png");
-      await social.screenshot({ path: storePromo });
-      await fs.copyFile(storePromo, path.join(brand, "promo-440x280.png"));
-    }
+    const [promo, illustration] = await Promise.all([
+      fs.readFile(path.join(brand, "promo-440x280.svg"), "utf8"),
+      fs.readFile(path.join(brand, "dashboard-preview.svg"), "base64"),
+    ]);
+    await social.setViewport({ width: 440, height: 280 });
+    await social.setContent(`<!doctype html><meta charset="utf-8"><style>
+      @font-face{font-family:Roboto;src:url(data:font/woff2;base64,${latin});font-weight:100 900}
+      body{margin:0}svg{display:block}
+    </style>${promo.replace('href="page-to-ai.svg"', `href="data:image/svg+xml;base64,${icon}"`)
+      .replace('href="dashboard-preview.svg"', `href="data:image/svg+xml;base64,${illustration}"`)}`);
+    await social.evaluate(() => document.fonts.ready);
+    const storePromo = path.join(store, "promo-small-440x280.png");
+    await social.screenshot({ path: storePromo });
+    await fs.copyFile(storePromo, path.join(brand, "promo-440x280.png"));
   } finally {
     await browser.close();
   }
 }
 
 try {
-  for (const locale of ["en", "uk"]) await showcase(locale);
+  await showcase();
 } finally {
   server.close();
 }

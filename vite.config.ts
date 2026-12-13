@@ -165,8 +165,8 @@ export default defineConfig(({ command, isPreview }) => ({
     authPopupPlugin(),
     // Dev-only /__app-env, read by scripts/check-auth-invariant.mjs.
     appEnvPlugin(),
-    // The landing routes supply their own localized social metadata.
-    grokPwaPlugin({ ownedHeadPaths: ["/", "/uk"] }),
+    // The landing page supplies its own social metadata.
+    grokPwaPlugin({ ownedHeadPaths: ["/"] }),
     pageToAiDistributionPlugin(),
     tailwindcss(),
     tanstackStart(),

@@ -238,7 +238,7 @@
     "message": "Reset crop"
   },
   "cropHelp": {
-    "message": "Drag to select. Use arrows on a handle to adjust (Shift: 100 px)."
+    "message": "Drag to select, resize, or move. Use arrow keys to adjust (Shift: 100 px)."
   },
   "cropApply": {
     "message": "Apply"
@@ -264,6 +264,21 @@
   },
   "cropTopLeft": {
     "message": "Resize top left"
+  },
+  "cropTop": {
+    "message": "Resize top edge"
+  },
+  "cropRight": {
+    "message": "Resize right edge"
+  },
+  "cropBottom": {
+    "message": "Resize bottom edge"
+  },
+  "cropLeft": {
+    "message": "Resize left edge"
+  },
+  "cropMove": {
+    "message": "Move crop selection"
   },
   "cropTopRight": {
     "message": "Resize top right"

@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import http from "node:http";
 import fs from "node:fs";
 
-const html = `<!doctype html><html><head><meta charset="utf-8"><title>Довга сторінка</title></head>
+const html = `<!doctype html><html><head><meta charset="utf-8"><title>Long page</title></head>
 <body style="margin:0">
   <div style="position:fixed;top:0;left:0;right:0;height:64px;background:#00aa00;z-index:20"></div>
   <div style="position:fixed;right:8px;bottom:8px;width:72px;height:72px;background:#0000ee;z-index:20"></div>

@@ -1,20 +1,12 @@
-import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowDownToLine, ArrowUpRight, ShieldCheck } from "lucide-react";
 import manifest from "../../extension/manifest.json";
 import captureEn from "@/assets/page-to-ai/capture.webp";
-import captureUk from "@/assets/page-to-ai/capture-uk.webp";
 import prepareEn from "@/assets/page-to-ai/prepare-en.webp";
-import prepareUk from "@/assets/page-to-ai/prepare-uk.webp";
 import resultEn from "@/assets/page-to-ai/result-en.webp";
-import resultUk from "@/assets/page-to-ai/result-uk.webp";
 import shareEn from "@/assets/page-to-ai/share-en.webp";
-import shareUk from "@/assets/page-to-ai/share-uk.webp";
 import socialEn from "@/assets/page-to-ai/social-en.jpg";
-import socialUk from "@/assets/page-to-ai/social-uk.jpg";
 import { landingContent } from "./page-to-ai-copy";
 import landingCss from "./landing-page.css?url";
-
-type Language = keyof typeof landingContent;
 
 const stagingOrigin = import.meta.env.VITE_PAGE_TO_AI_STAGING_ORIGIN;
 const site = stagingOrigin || "https://page-to-pdf-screenshot.vercel.app";
@@ -26,15 +18,10 @@ const zipName = `page-to-ai-${extensionVersion}.zip`;
 const downloadPath = stagingOrigin ? `/downloads/${stagingCommit}/${zipName}` : `/downloads/${zipName}`;
 const sectionIds = ["how-it-works", "privacy", "installation"];
 
-const screenshots = {
-  en: { result: resultEn, prepare: prepareEn, share: shareEn, social: socialEn },
-  uk: { result: resultUk, prepare: prepareUk, share: shareUk, social: socialUk },
-};
+const copy = landingContent;
 
-export function landingHead(lang: Language) {
-  const copy = landingContent[lang];
-  const route = lang === "uk" ? "/uk" : "/";
-  const social = new URL(screenshots[lang].social, site).href;
+export function landingHead() {
+  const social = new URL(socialEn, site).href;
   return {
     meta: [
       { title: stagingOrigin ? `${copy.title} · ${copy.preview}` : copy.title },
@@ -44,9 +31,8 @@ export function landingHead(lang: Language) {
       { property: "og:site_name", content: "Page to AI" },
       { property: "og:title", content: copy.title },
       { property: "og:description", content: copy.description },
-      { property: "og:url", content: site + route },
-      { property: "og:locale", content: lang === "uk" ? "uk_UA" : "en_US" },
-      { property: "og:locale:alternate", content: lang === "uk" ? "en_US" : "uk_UA" },
+      { property: "og:url", content: site + "/" },
+      { property: "og:locale", content: "en_US" },
       { property: "og:image", content: social },
       { property: "og:image:alt", content: copy.ogAlt },
       { property: "og:image:width", content: "1200" },
@@ -59,10 +45,7 @@ export function landingHead(lang: Language) {
     ],
     links: [
       { rel: "stylesheet", href: landingCss },
-      { rel: "canonical", href: site + route },
-      { rel: "alternate", hrefLang: "en", href: site + "/" },
-      { rel: "alternate", hrefLang: "uk", href: site + "/uk" },
-      { rel: "alternate", hrefLang: "x-default", href: site + "/" },
+      { rel: "canonical", href: site + "/" },
     ],
   };
 }
@@ -76,13 +59,11 @@ function DownloadButton({ label }: { label: string }) {
   );
 }
 
-export function LandingPage({ lang }: { lang: Language }) {
-  const copy = landingContent[lang];
-  const images = screenshots[lang];
+export function LandingPage() {
   const steps = [
-    { src: lang === "uk" ? captureUk : captureEn, width: 1120, height: 390 },
-    { src: images.prepare, width: 1120, height: 405 },
-    { src: images.share, width: 1120, height: 425 },
+    { src: captureEn, width: 1120, height: 390 },
+    { src: prepareEn, width: 1120, height: 405 },
+    { src: shareEn, width: 1120, height: 425 },
   ];
 
   return (
@@ -94,16 +75,8 @@ export function LandingPage({ lang }: { lang: Language }) {
             <img src="/brand/page-to-ai.svg" width="32" height="32" alt="" />
             Page to AI
           </a>
-          <nav className="ai-nav" aria-label={lang === "uk" ? "Розділи" : "Sections"}>
+          <nav className="ai-nav" aria-label="Sections">
             {copy.nav.map((label, i) => <a key={label} href={`#${sectionIds[i]}`}>{label}</a>)}
-          </nav>
-          <nav className="ai-language" aria-label={copy.language}>
-            {lang === "en"
-              ? <span aria-current="page" lang="en">EN</span>
-              : <Link to="/" hrefLang="en" lang="en" aria-label="EN — English">EN</Link>}
-            {lang === "uk"
-              ? <span aria-current="page" lang="uk">UA</span>
-              : <Link to="/uk" hrefLang="uk" lang="uk" aria-label="UA — Українська">UA</Link>}
           </nav>
         </div>
       </header>
@@ -127,7 +100,7 @@ export function LandingPage({ lang }: { lang: Language }) {
             </p>
           </div>
           <figure className="ai-hero-figure">
-            <img src={images.result} alt={copy.resultAlt} width="1120" height="696" fetchPriority="high" />
+            <img src={resultEn} alt={copy.resultAlt} width="1120" height="696" fetchPriority="high" />
             <figcaption>{copy.resultNote}</figcaption>
           </figure>
         </section>

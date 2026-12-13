@@ -6,6 +6,98 @@ import test from "node:test";
 import puppeteer from "puppeteer-core";
 import { openCapturePopup } from "./capture-popup.mjs";
 
+async function drag(page, from, to) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 5 });
+  await page.mouse.up();
+}
+
+async function verifyCrop({ page, info }) {
+  const zoom = async () => page.$eval("#shot", (image) => ({
+    css: image.getBoundingClientRect().toJSON(),
+    width: image.naturalWidth,
+    height: image.naturalHeight,
+  }));
+  const selection = () => page.$eval("#crop-surface", (surface) => {
+    const image = document.querySelector("#shot");
+    const edge = (name, side) => Math.round(parseFloat(surface.style.getPropertyValue(`--${name}`)) * side / 100);
+    return {
+      left: edge("left", image.naturalWidth), right: edge("right", image.naturalWidth),
+      top: edge("top", image.naturalHeight), bottom: edge("bottom", image.naturalHeight),
+    };
+  });
+  const enter = async () => {
+    await page.locator("#crop").click();
+    await page.waitForSelector("#crop-apply:not(:disabled)");
+  };
+  await enter();
+  assert.deepEqual(await page.$$eval("[data-resize]", (buttons) =>
+    Object.fromEntries(buttons.filter((button) => !button.hidden).map((button) =>
+      [button.dataset.resize, getComputedStyle(button).cursor]))),
+  { nw: "nwse-resize", n: "ns-resize", ne: "nesw-resize", e: "ew-resize", se: "nwse-resize",
+    s: "ns-resize", sw: "nesw-resize", w: "ew-resize" });
+  const fit = await zoom();
+  assert.ok(fit.css.width < fit.width, "the initial selection should be drawn in a scaled preview");
+  const point = (image, x, y) => ({ x: image.css.left + x * image.css.width / image.width,
+    y: image.css.top + y * image.css.height / image.height });
+  await drag(page, point(fit, 64, 64), point(fit, 280, 230));
+  const drawn = await selection();
+  for (const [edge, expected] of Object.entries({ left: 64, top: 64, right: 280, bottom: 230 })) {
+    assert.ok(Math.abs(drawn[edge] - expected) <= 1, `scaled ${edge}: ${drawn[edge]}`);
+  }
+  await page.locator("#zoom-native").click();
+  await page.waitForSelector('#zoom-native[aria-pressed="true"]');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  assert.deepEqual(await selection(), drawn);
+  const east = await page.$eval('[data-resize="e"]', (handle) => {
+    const { x, y, width, height } = handle.getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2 };
+  });
+  await drag(page, east, { x: east.x + 32, y: east.y + 24 });
+  const widened = await selection();
+  assert.deepEqual(widened, { ...drawn, right: drawn.right + 32 });
+  await page.focus('[data-resize="s"]');
+  await page.keyboard.press("ArrowDown");
+  await page.focus('[data-resize="n"]');
+  await page.keyboard.press("ArrowDown");
+  await page.focus('[data-resize="w"]');
+  await page.keyboard.press("ArrowRight");
+  const resized = await selection();
+  assert.deepEqual(resized, { ...widened, bottom: widened.bottom + 1, top: widened.top + 1, left: widened.left + 1 });
+
+  const native = await zoom();
+  const center = point(native, (resized.left + resized.right) / 2, (resized.top + resized.bottom) / 2);
+  await drag(page, center, { x: center.x + 24, y: center.y + 16 });
+  assert.deepEqual(await selection(), {
+    left: resized.left + 24, right: resized.right + 24, top: resized.top + 16, bottom: resized.bottom + 16,
+  });
+  await page.focus("[data-move]");
+  await page.keyboard.down("Shift");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.up("Shift");
+  assert.deepEqual(await selection(), { left: 0, top: 0, right: resized.right - resized.left,
+    bottom: resized.bottom - resized.top });
+  await page.locator("#crop-cancel").click();
+  assert.deepEqual(await page.$eval("#shot", (image) => [image.naturalWidth, image.naturalHeight]),
+    [info.width, info.height]);
+
+  await enter();
+  await page.keyboard.down("Shift");
+  await page.focus('[data-resize="e"]');
+  await page.keyboard.press("ArrowLeft");
+  await page.focus('[data-resize="s"]');
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.up("Shift");
+  await page.locator("#crop-apply").click();
+  await page.waitForFunction(({ width, height }) => {
+    const image = document.querySelector("#shot");
+    return image.naturalWidth === width - 100 && image.naturalHeight === height - 100;
+  }, {}, info);
+  await page.waitForSelector("#copy:not(:disabled)");
+}
+
 test("the Chrome action opens a capture selector and both choices use the result tab", { timeout: 60_000 }, async (t) => {
   const executablePath = process.env.PAGE_TO_PDF_NO_CHROME === "1" ? null :
     [process.env.CHROME_PATH, "/usr/bin/google-chrome", "/usr/bin/chromium"].find((file) => file && existsSync(file));
@@ -94,6 +186,7 @@ test("the Chrome action opens a capture selector and both choices use the result
     assert.deepEqual([visible.info.width, visible.info.height], [viewport.width, viewport.height]);
     assert.deepEqual(visible.info.firstColor, [0, 128, 0, 255]);
     assert.deepEqual(await source.evaluate(() => [scrollY, window.captureScrollEvents]), [710, 0]);
+    await verifyCrop(visible);
     await visible.page.close();
 
     popup = await openCapturePopup(browser, id, source);
@@ -110,6 +203,7 @@ test("the Chrome action opens a capture selector and both choices use the result
     assert.notEqual(full.info.path, "visible-area");
     assert.equal(full.info.height, 2100);
     assert.deepEqual(full.info.firstColor, [204, 0, 0, 255]);
+    await verifyCrop(full);
     assert.equal(results().length, 1);
   } finally {
     await browser?.close();

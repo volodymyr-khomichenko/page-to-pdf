@@ -16,18 +16,20 @@ export function packExtension({ root = repo, store = false } = {}) {
 
   const locales = readdirSync(path.join(directory, "_locales"), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
-    .map((entry) => `_locales/${entry.name}/messages.json`);
-  for (const file of locales) {
-    if (JSON.parse(read(file)).appName?.message !== manifest.name) {
-      throw new Error(`The product name differs in ${file}`);
-    }
+    .map((entry) => entry.name);
+  if (manifest.default_locale !== "en" || locales.length !== 1 || locales[0] !== "en") {
+    throw new Error("Page to AI packages must contain only the English message catalog");
+  }
+  const messages = "_locales/en/messages.json";
+  if (JSON.parse(read(messages)).appName?.message !== manifest.name) {
+    throw new Error(`The product name differs in ${messages}`);
   }
   const runtime = readdirSync(directory, { withFileTypes: true })
     .filter((entry) => entry.isFile() && /\.(js|css|html)$/.test(entry.name))
     .map((entry) => entry.name);
-  const fonts = ["roboto-latin-wght-normal.woff2", "roboto-cyrillic-wght-normal.woff2", "roboto-OFL.txt"]
+  const fonts = ["roboto-latin-wght-normal.woff2", "roboto-OFL.txt"]
     .map((name) => `fonts/${name}`);
-  const files = new Set(["manifest.json", ...runtime, ...locales, ...fonts,
+  const files = new Set(["manifest.json", ...runtime, messages, ...fonts,
     ...Object.values(manifest.icons), ...Object.values(manifest.action.default_icon)]);
   if (!store) files.add("README.txt");
   const prefix = store ? "" : "page-to-pdf/";

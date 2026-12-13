@@ -2,6 +2,10 @@
 
 **Page to AI — Full Page Screenshot & PDF** is the full product name. Use **Page to AI** in compact spaces and **From webpage to AI in seconds.** as the tagline. Present the workflow as **Capture → Prepare → Share**.
 
+## Language standard
+
+Use English throughout Page to AI, including interfaces, messages, tooltips, documentation, screenshots, and marketing assets. Adding another language requires explicit approval from the Product Owner.
+
 ## Concept A — Page + AI
 
 The approved mark is a rounded corporate-blue tile with a white browser page, three header dots, three content lines, and a four-point sparkle at the lower right. The page outline opens next to the sparkle. Preserve the mark’s silhouette, proportions, and negative space. Use the supplied artwork with transparent corners and allow space around it in wordmark layouts.
@@ -30,12 +34,12 @@ Use Roboto with Arial and sans-serif fallbacks. Use 400 for body copy, 500 for e
 | Chrome PNGs, 16, 32, 48 and 128 px | [`extension/icons/`](../extension/icons/) and [`public/brand/`](../public/brand/) |
 | Website favicons | [`public/favicon.svg`](../public/favicon.svg) and [`public/favicon.ico`](../public/favicon.ico) |
 | Protected Preview | `public/brand/icon48.png` serves as the wordmark icon and favicon |
-| Localized product screenshots and social cards | [`src/assets/page-to-ai/`](../src/assets/page-to-ai/) |
+| English product screenshots and social card | [`src/assets/page-to-ai/`](../src/assets/page-to-ai/) |
 | English social fallback, 1200 × 630 px | [`public/og.png`](../public/og.png) |
 | Chrome Web Store icon, small promo, and product screenshot | [`store-assets/`](../store-assets/) |
 
 ## Artwork updates
 
-Run `bash scripts/render-brand-icons.sh` with Inkscape and ImageMagick to render the PNG and favicon variants. Run `CHROME_PATH=/path/to/chrome node scripts/capture-landing-assets.mjs` to capture the synthetic dashboard and the actual extension UI in English and Ukrainian. It also renders the social cards, the 440 × 280 Store promo, and the 1280 × 800 Store screenshot. The Crop frame includes the full selection instruction in both languages.
+Run `bash scripts/render-brand-icons.sh` with Inkscape and ImageMagick to render the PNG and favicon variants. Run `CHROME_PATH=/path/to/chrome node scripts/capture-landing-assets.mjs` to capture the synthetic dashboard and the actual extension UI in English. It also renders the social cards, the 440 × 280 Store promo, and the 1280 × 800 Store screenshot. The Crop frame shows the full selection instruction and all eight resize handles.
 
 Use the protected Preview to review the matching ZIP and downloaded extension. The assets under `store-assets/` are prepared for review under the existing release QA gate. See [development staging](development-staging.md) and [release handoff](landing-preview.md).

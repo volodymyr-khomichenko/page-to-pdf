@@ -88,7 +88,7 @@
     </header>
     <section class="edit-bar" id="crop-bar" aria-labelledby="crop-help" hidden>
       <div class="crop-info">
-        <span id="crop-help" data-i18n="cropHelp">Drag to select. Use arrows on a handle to adjust.</span>
+        <span id="crop-help" data-i18n="cropHelp">Drag to select, resize, or move. Use arrow keys to adjust.</span>
         <output id="crop-dimensions" aria-live="polite"></output>
         <p id="crop-status" class="status" role="status"></p>
       </div>
@@ -121,10 +121,15 @@
           <div class="crop-mask" aria-hidden="true"></div>
           <div id="redaction-boxes" aria-hidden="true"></div>
           <div class="crop-handles" role="group" aria-describedby="crop-help crop-dimensions">
-            <button type="button" data-corner="nw" data-crop-label="cropTopLeft"></button>
-            <button type="button" data-corner="ne" data-crop-label="cropTopRight"></button>
-            <button type="button" data-corner="sw" data-crop-label="cropBottomLeft"></button>
-            <button type="button" data-corner="se" data-crop-label="cropBottomRight"></button>
+            <button type="button" data-move data-crop-label="cropMove" hidden></button>
+            <button type="button" data-resize="nw" data-crop-label="cropTopLeft"></button>
+            <button type="button" data-resize="n" data-edge data-crop-label="cropTop"></button>
+            <button type="button" data-resize="ne" data-crop-label="cropTopRight"></button>
+            <button type="button" data-resize="e" data-edge data-crop-label="cropRight"></button>
+            <button type="button" data-resize="se" data-crop-label="cropBottomRight"></button>
+            <button type="button" data-resize="s" data-edge data-crop-label="cropBottom"></button>
+            <button type="button" data-resize="sw" data-crop-label="cropBottomLeft"></button>
+            <button type="button" data-resize="w" data-edge data-crop-label="cropLeft"></button>
           </div>
         </div>
       </div>

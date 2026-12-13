@@ -26,7 +26,7 @@ async function openResult(executablePath, ext, lang, source, { dpr = 1, cards = 
     headless: false,
     pipe: true,
     enableExtensions: true,
-    env: { ...process.env, LANG: lang === "uk" ? "uk_UA.UTF-8" : "en_US.UTF-8" },
+    env: { ...process.env, LANG: lang === "fr" ? "fr_FR.UTF-8" : "en_US.UTF-8" },
     args: ["--no-sandbox", "--headless=new", "--disable-background-networking",
       `--lang=${lang}`, `--accept-lang=${lang}`],
   });
@@ -268,50 +268,23 @@ test("result toolbar separates exports and keeps copy, privacy and deletion loca
     fs.rmSync(downloads, { recursive: true, force: true });
   }
 
-  const uk = await openResult(executablePath, extension, "uk", source);
+  const foreignLocale = await openResult(executablePath, extension, "fr", source);
   try {
-    assert.equal(await uk.page.evaluate(() => document.documentElement.lang), "uk");
-    assert.deepEqual(await uk.page.$$eval(".actions .label", (labels) => labels.map((node) => node.textContent)),
-      ["Одна сторінка", "A4", "Завантажити", "Копіювати"]);
-    assert.equal(await uk.page.$eval("summary", (node) => node.textContent), "Конфіденційність");
-    assert.equal(await uk.page.$eval("#delete", (node) => node.textContent), "Видалити");
-    for (const width of [...desktopWidths, ...narrowWidths]) {
-      const filename = width === 390 || width === 1280 ? `toolbar-after-${width}-uk.png` : undefined;
-      await snapshot(uk.page, width, filename);
-      console.log(`TOOLBAR uk ${width}px: ${await assertLayout(uk.page, width)}px high, no overflow`);
-    }
-    await uk.page.bringToFront();
-    await uk.browser.defaultBrowserContext().overridePermissions(uk.origin, ["clipboard-read", "clipboard-write"]);
-    await uk.page.click("#copy");
-    await waitForStatus(uk.page, "^Зображення скопійовано\\. Вставте його в чат із ШІ за допомогою Ctrl\\+V\\.$");
-    await uk.page.click("summary");
-    assert.match(await uk.page.$eval(".privacy-panel p", (node) => node.textContent), /до п’яти/);
-    await snapshot(uk.page, 390, "toolbar-privacy-390-uk.png");
-    await uk.page.click("summary");
-    assert.equal(await uk.page.$eval("#crop", (node) => node.textContent.trim()), "Обрізати");
-    await uk.page.click("#crop");
-    assert.equal(await uk.page.$eval("#crop-apply", (node) => node.textContent), "Застосувати");
-    assert.equal(await uk.page.$eval("#crop-cancel", (node) => node.textContent), "Скасувати");
-    assert.match(await uk.page.$eval("#crop-dimensions", (node) => node.textContent), /пкс$/);
-    await uk.page.click("#crop-cancel");
-    assert.equal(await uk.page.$eval("#redact", (node) => node.textContent.trim()), "Приховати");
-    await uk.page.click("#redact");
-    assert.equal(await uk.page.$eval("#redact-undo", (node) => node.textContent), "Скасувати останнє");
-    assert.equal(await uk.page.$eval("#redact-apply", (node) => node.textContent), "Застосувати");
-    await uk.page.keyboard.press("Escape");
-    await enterRedact(uk.page);
-    await uk.page.keyboard.press("Enter");
-    await uk.page.keyboard.press("Enter");
-    await uk.page.click("#redact-apply");
-    await waitForStatus(uk.page, "Вибрані області приховано");
-    assert.equal(await uk.page.$eval("#restore-original", (node) => node.textContent), "Відновити оригінал");
-    assert.equal(await uk.page.$eval("#zoom-fit", (node) => node.textContent), "Умістити");
-    assert.equal(await uk.page.$eval("#zoom-in", (node) => node.getAttribute("aria-label")), "Збільшити масштаб");
-    assert.equal(await uk.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-    assert.deepEqual(uk.errors, []);
-    assert.deepEqual(uk.externalRequests, []);
+    const { page } = foreignLocale;
+    assert.match(await page.evaluate(() => chrome.i18n.getUILanguage()), /^fr/i);
+    assert.equal(await page.evaluate(() => document.documentElement.lang), "en");
+    assert.deepEqual(await page.$$eval(".actions .label", (labels) => labels.map((node) => node.textContent)),
+      ["One page", "A4", "Download", "Copy"]);
+    assert.equal(await page.$eval("summary", (node) => node.textContent), "Privacy");
+    assert.equal(await page.$eval("#delete", (node) => node.textContent), "Delete");
+    await enterCrop(page);
+    assert.equal(await page.$eval("#crop-apply", (node) => node.textContent), "Apply");
+    assert.equal(await page.$eval("#crop-cancel", (node) => node.textContent), "Cancel");
+    assert.match(await page.$eval("#crop-dimensions", (node) => node.textContent), / px$/);
+    assert.deepEqual(foreignLocale.errors, []);
+    assert.deepEqual(foreignLocale.externalRequests, []);
   } finally {
-    await uk.browser.close();
+    await foreignLocale.browser.close();
   }
 });
 
@@ -444,7 +417,7 @@ test("crop exports the exact selected pixels and protects the original", { timeo
     assert.ok(selected.every((value, i) => Math.abs(value - [780, 425, 1480, 1605][i]) <= 2),
       `incorrect scaled selection: ${selected}`);
 
-    const handle = '[data-corner="se"]';
+    const handle = '[data-resize="se"]';
     const box = await (await page.$(handle)).boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
@@ -575,7 +548,7 @@ test("long crop keeps the controls reachable and PNG canvas allocations bounded"
     await page.evaluate(() => window.scrollTo(0, 0));
 
     await page.click("#crop");
-    await page.focus('[data-corner="nw"]');
+    await page.focus('[data-resize="nw"]');
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("ArrowUp");
     assert.equal(await page.$eval("#crop-dimensions", (node) => node.textContent),
@@ -1090,7 +1063,7 @@ test("Zoom and Fit preserve the viewing position, native scale and edit coordina
       const y = image.top + image.height * parseFloat(style.getPropertyValue("--top")) / 100;
       return Math.abs(overlay.left - x) < 1 && Math.abs(overlay.top - y) < 1;
     }), true);
-    const handle = '[data-corner="se"]';
+    const handle = '[data-resize="se"]';
     await page.focus(handle);
     await page.keyboard.press("ArrowRight");
     const edges = await selectionEdges(page);
@@ -1181,7 +1154,7 @@ test("Zoom and Fit preserve the viewing position, native scale and edit coordina
   }
 });
 
-test("PDF limits are localized and an encoding failure preserves the working image", { timeout: 90000 }, async (t) => {
+test("PDF limits use English and an encoding failure preserves the working image", { timeout: 90000 }, async (t) => {
   const executablePath = findChrome();
   if (!executablePath) {
     if (process.env.REQUIRE_BROWSER === "1") assert.fail("Chrome is required for PDF limits");
@@ -1189,7 +1162,7 @@ test("PDF limits are localized and an encoding failure preserves the working ima
   }
   for (const [lang, notice, failure] of [
     ["en-US", /Page fitted to the PDF size limit/, /Could not create the PDF/],
-    ["uk", /Розмір сторінки підігнано/, /Не вдалося створити PDF/],
+    ["fr", /Page fitted to the PDF size limit/, /Could not create the PDF/],
   ]) {
     const { browser, page, origin, errors } = await openResult(executablePath, extension, lang);
     try {

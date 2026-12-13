@@ -29,7 +29,7 @@ The earlier green `#1F4D3A` and the interim blue `#5B79FF` are retired. Use the 
 
 Match khomichenko.com: **Roboto** at 400, 500, and 700, then Arial, then sans-serif.
 
-- The landing uses local Latin and Cyrillic Roboto WOFF2 subsets.
+- The landing and popup use the local Latin Roboto WOFF2 subset.
 - The extension result page does not call the network for fonts. It uses `Roboto, Arial, sans-serif` so it still works offline.
 - Headings and buttons are 700. Body line-height is about 1.7.
 - Buttons are uppercase with slight letter-spacing.
@@ -38,7 +38,7 @@ Match khomichenko.com: **Roboto** at 400, 500, and 700, then Arial, then sans-se
 
 - Buttons: 3px corner radius, min-height 44px, uppercase, bold. Primary is a solid accent. Secondary is a white fill with an accent border.
 - The result toolbar uses 30px buttons and 16px action icons so the preview can use more of the window. Copy in the PNG group is the only filled accent action. Other exports use outlined buttons, and Privacy and Delete use quiet text controls.
-- Crop uses an outlined toolbar action. During selection, a thin accent outline and a muted scrim show which pixels will be kept. Apply and Cancel appear only while editing the selection.
+- Crop uses an outlined toolbar action. During selection, a thin accent outline and a muted scrim show which pixels will be kept. Four corner handles and four edge handles resize the rectangle. Its interior serves as the move target after a selection is drawn. Apply and Cancel appear only while editing the selection.
 - Redact sits beside Crop as an outlined editing action. Redaction areas are opaque black so they match the exported pixels. The result view keeps the note about the local original visible while a redacted image is active.
 - Zoom & Fit uses compact outlined controls in the metadata row. The same controls move into the temporary editing bar during Crop and Redact.
 - Panels and the result image use a 1px `#DCE1EA` border. No large shadows, no pills (`border-radius: 999px`).
@@ -63,11 +63,11 @@ The approved master is `public/brand/page-to-ai.svg`. The 16 px optical drawing 
 
 `extension/manifest.json` points `action.default_icon` and `icons` at `extension/icons/`. The result page uses `icons/icon16.png` for its favicon and metadata. The release landing uses the master SVG. The site serves `/favicon.svg`, `/favicon.ico`, and `/brand/icon32.png`.
 
-The release landing uses separate 1,200 × 630 English and Ukrainian share cards built from the approved icon and actual extension screenshots. Preview images live in `src/assets/page-to-ai/`. `public/og.png` is the English fallback.
+The release landing uses a 1,200 × 630 English share card built from the approved icon and actual extension screenshots. Preview images live in `src/assets/page-to-ai/`. `public/og.png` is the English fallback.
 
 ## Product rules that stay with the brand
 
-- The extension manifest and both Chrome locale files use `Page to AI — Full Page Screenshot & PDF`.
+- The extension manifest and English message catalog use `Page to AI — Full Page Screenshot & PDF`.
 - This is a visual capture of a page the person already has open. It is not a data export, not a login bypass, and not a built-in chat with an AI.
 - Permissions stay `debugger` and `activeTab`. `debugger` is required to scroll and stitch the page; there is no fallback without it. `activeTab` applies only to the tab where the icon was clicked, and only for that gesture. There is no `alarms` permission and no host permission.
 - Do not publish to the Chrome Web Store from a design change.

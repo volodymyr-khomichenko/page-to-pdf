@@ -6,9 +6,13 @@
 
 Page to AI helps people bring a readable record of an open webpage into the assistant they choose. The shortest path is to capture the page, copy its PNG, and paste it into a chat. The approved product name is **Page to AI — Full Page Screenshot & PDF**. The repository, extension identity, and production URL remain the same.
 
+## Language standard
+
+Page to AI is an English-only product. Use English for the entire interface, including messages and tooltips, and for documentation, screenshots, and marketing assets. Adding another language requires explicit approval from the Product Owner.
+
 ## Landing and distribution
 
-The English and Ukrainian pages show Capture → Prepare → Share with actual Chrome screenshots from a synthetic dashboard. The desktop Chrome ZIP and landing version come from the same Chrome manifest. Existing unpacked users can update in their original folder. Production rollout follows Product Studio’s release QA gate. See [release candidate and staging](docs/landing-preview.md).
+The English landing page shows Capture → Prepare → Share with actual Chrome screenshots from a synthetic dashboard. The desktop Chrome ZIP and landing version come from the same Chrome manifest. Existing unpacked users can update in their original folder. Production rollout follows Product Studio’s release QA gate. See [release candidate and staging](docs/landing-preview.md).
 
 ## Permanent development workflow
 
@@ -37,12 +41,12 @@ Analysts, researchers, marketers, support and operations teams, and other freque
 
 - Full-page visual capture of the active tab, including supported nested scrollers. Keep fixed bottom overlays from obscuring content and keep in-flow sticky footers at their natural position.
 - Visible-area capture takes a single PNG of the active tab at its current scroll position. Both capture modes open the same result tab with editing and export controls.
-- A compact result view with a screenshot preview, title and dimensions, two export groups, and local privacy and deletion controls. Support English and Ukrainian, keyboard navigation, and narrow windows.
+- A compact result view with a screenshot preview, title and dimensions, two export groups, and local privacy and deletion controls. Support keyboard navigation and narrow windows.
 - Copy PNG as the primary handoff. PNG download, single-page PDF, and multi-page A4 PDF all use the current preview.
-- An optional, local rectangular crop keeps the selected source pixels. The original stays intact and the crop lasts for the current result tab session.
+- An optional local crop keeps the selected source pixels. Drag to draw or move the rectangle, and resize it independently from four corners and four edge midpoints. The original stays intact and the crop lasts for the current result tab session.
 - Multiple opaque black redactions permanently replace selected pixels in the working PNG. Every export uses that working image. Restoring the unedited capture, including after a reload, requires confirmation.
 - Zoom & Fit changes only the preview. The controls stay available during Crop and Redact.
-- Both PDF formats embed the current working image at its available resolution. PDF exports use lossless color by default to preserve fine text, tables, and charts. Localized notices explain page and compression limits.
+- Both PDF formats embed the current working image at its available resolution. PDF exports use lossless color by default to preserve fine text, tables, and charts. English notices explain page and compression limits.
 - Keep up to five successful screenshots in local browser storage. A new successful capture beyond that limit replaces the oldest. A failed capture stores a separate error code. Deleting a stored screenshot leaves any clipboard copy or downloaded file intact.
 
 ## Outside product scope
