@@ -348,7 +348,7 @@ test("qa capture: pages, zoom, exports, delete, lock, restore", { timeout: 18000
       { timeout: 10000 },
     );
     const lockedResult = await lockedPage.page();
-    await lockedResult.waitForSelector("#meta");
+    await lockedResult.waitForSelector("#copy:not(:disabled)");
     const note = await lockedResult.$eval("#meta", (node) => node.textContent);
     assert.match(note, /not reached/i);
 

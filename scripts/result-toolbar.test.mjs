@@ -535,7 +535,7 @@ test("crop exports the exact selected pixels and protects the original", { timeo
         throw new Error("Simulated encoder failure");
       };
     });
-    await page.click("#crop-apply");
+    await page.locator("#crop-apply").click();
     await page.waitForFunction(() => document.querySelector("#crop-status").textContent.includes("Could not crop"));
     await assertExportsLocked(page, true);
     await page.keyboard.press("Escape");
