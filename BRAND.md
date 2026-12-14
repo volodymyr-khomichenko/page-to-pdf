@@ -21,7 +21,7 @@ The files below were approved as-is. Do not redraw, regenerate, recolor, or rest
 | Borders | `--color-line` / `--line` | `#DCE1EA` |
 | Text on accent | `--color-stamp-fg` | `#FFFFFF` |
 
-The earlier green `#1F4D3A` and the interim blue `#5B79FF` are retired. Use the accent only for buttons, links, the kicker, and the approved icon. Reserve `#166534` for successful Copy PNG feedback.
+The earlier green `#1F4D3A` and the interim blue `#5B79FF` are retired. Use the accent only for buttons, links, the kicker, and the approved icon. Reserve `#166534` for successful Copy PNG feedback. Use flat fills from this palette and the approved product artwork.
 
 `theme-color` is `#2449D8`.
 
