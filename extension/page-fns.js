@@ -573,9 +573,7 @@ export function restorePage() {
     restoreStyle(el, "data-wp-sticky");
   });
   document.getElementById("wp-hide-style")?.remove();
-  document.getElementById("wp-progress")?.remove();
-  document.getElementById("wp-progress-style")?.remove();
-  document.documentElement.classList.remove("wp-capturing");
+  removeCaptureProgress();
   delete document.documentElement.dataset.wpOverlays;
   forEachDeep(document, "[data-wp-img]", (img) => {
     let record = {};

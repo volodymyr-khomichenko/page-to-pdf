@@ -44,7 +44,7 @@ Match khomichenko.com: **Roboto** at 400, 500, and 700, then Arial, then sans-se
 - Zoom & Fit uses compact outlined controls in the metadata row. The same controls move into the temporary editing bar during Crop and Redact.
 - Panels and the result image use a 1px `#DCE1EA` border. No large shadows, no pills (`border-radius: 999px`).
 - The landing uses a split hero with the actual result tab, three visual workflow steps, ample page padding, and sections separated by thin borders.
-- During capture, a white full-screen notice stays still in the browser top layer (a modal dialog), so page scroll and the moving cursor cannot carry it away. English only, centered: “Screenshot in progress”, then “Do not move the mouse. Do not scroll, click, or switch tabs.”, then the part number and a progress bar. Accent card, white type, 3px radius. It is hidden only for the instant of each shot. Do not change how slices are taken.
+- During Full Page capture, center the approved logo, “Capturing your page...”, “Your screenshot will be ready shortly.”, a thin blue bar, and the measured percentage on a `#F4F6FA` background in local Roboto. Keep the layout static and advance the percentage as strips are captured. Reserve 100% for the saved screenshot. Keep the screen out of every captured frame.
 - Do not add a “Available in Chrome Web Store” badge, or any store badge, before the listing is actually published.
 
 ## Assets

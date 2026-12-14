@@ -1,3 +1,4 @@
+import { capturePercent, displayCaptureProgress, hideCaptureProgress, mountCaptureProgress, removeCaptureProgress } from "./capture-progress.js";
 import { beginPageCapture, findMarkedScroller, framesNeedWait, hideOverlays, pageElements, preparePage, restorePage } from "./page-fns.js";
 import { chooseScrollMode, contentBox, captureOverlap, seamBandCss, innerScrollTarget, matchBandOffset, nextInnerStrip, sidebarColumns, viewportArea } from "./scroll-plan.js";
 import { captureErrorKind, captureIsIncomplete, fitsWorkingCanvas, innerComposition, isForeignTab, planOutputSize, sameDocumentUrl, sanitizeStoredError, shouldRestoreDocument, workingTileHeight } from "./capture-rules.js";
@@ -262,7 +263,7 @@ function throwIfAborted(tabId) {
   if (aborted.has(tabId)) throw new Error(t("captureInterrupted"));
 }
 
-async function restore(tabId) {
+async function restore(tabId, completed = false) {
   const job = jobs.get(tabId);
   if (job?.navigated) return;
   if (aborted.has(tabId)) {
@@ -281,7 +282,8 @@ async function restore(tabId) {
   try {
     const currentDoc = await evaluate(tabId, () => document.documentElement.dataset.wpDoc || "");
     if (!shouldRestoreDocument({ navigated: false, docUrl: job?.docUrl || "", currentDoc: currentDoc || "" })) return;
-    await evaluate(tabId, restorePage, [findMarkedScroller]);
+    if (completed) await showProgress(tabId, 100).catch(() => {});
+    await evaluate(tabId, restorePage, [findMarkedScroller, removeCaptureProgress]);
   } catch {
     /* the tab is gone or the user dismissed the debugger bar */
   } finally {
@@ -437,79 +439,26 @@ async function settleScroll(tabId, target) {
   return last;
 }
 
-async function showProgress(tabId, n, total, phase) {
-  const step =
-    phase === "prepare"
-      ? "Reading this page"
-      : phase === "finish"
-        ? "Putting the screenshot together"
-        : "Part " + n + " of " + total;
-  const ratio =
-    phase === "prepare" ? 0.08 : phase === "finish" ? 1 : Math.max(0.08, Math.min(1, n / Math.max(1, total)));
-  const badge = phase === "prepare" ? "…" : phase === "finish" ? "✓" : `${n}/${total}`.slice(0, 4);
-  await chrome.action.setTitle({ tabId, title: "Screenshot in progress. Do not move the mouse or scroll." });
-  await chrome.action.setBadgeText({ tabId, text: badge });
-  await send(tabId, "Runtime.evaluate", {
-    expression: `(() => {
-      const held = window.scrollY || 0;
-      let style = document.getElementById("wp-progress-style");
-      if (!style) {
-        style = document.createElement("style");
-        style.id = "wp-progress-style";
-        style.textContent = "#wp-progress{position:fixed !important;inset:0 !important;width:100vw !important;height:100vh !important;max-width:none !important;max-height:none !important;margin:0 !important;padding:24px !important;border:0 !important;transform:none !important;background:#ffffff !important;color:#111827 !important;display:flex !important;align-items:center !important;justify-content:center !important;cursor:wait !important;z-index:2147483647 !important}#wp-progress::backdrop{background:#ffffff !important}html.wp-capturing,html.wp-capturing *{cursor:wait !important}";
-        document.documentElement.appendChild(style);
-      }
-      document.documentElement.classList.add("wp-capturing");
-      let el = document.getElementById("wp-progress");
-      if (!el || el.tagName !== "DIALOG" || !el.querySelector("#wp-progress-step")) {
-        if (el) el.remove();
-        el = document.createElement("dialog");
-        el.id = "wp-progress";
-        el.setAttribute("role", "status");
-        const card = document.createElement("div");
-        card.style.cssText = "width:min(480px,calc(100vw - 48px));background:#2449D8;color:#ffffff;border-radius:3px;padding:32px 32px 24px;box-sizing:border-box;font:700 16px/1.4 Roboto,Arial,sans-serif;text-align:center;cursor:wait";
-        card.innerHTML = '<div style="font-size:28px;line-height:1.25;font-weight:700">Screenshot in progress</div><div style="margin-top:14px;font-size:16px;line-height:1.45;font-weight:500">Do not move the mouse. Do not scroll, click, or switch tabs.</div><div id="wp-progress-step" style="margin-top:12px;font-size:14px;letter-spacing:.04em;text-transform:uppercase;font-weight:700"></div><div style="margin-top:18px;height:6px;background:rgba(255,255,255,.28);border-radius:3px;overflow:hidden"><div id="wp-progress-fill" style="display:block;height:100%;width:0;background:#ffffff;border-radius:3px"></div></div>';
-        el.appendChild(card);
-        document.documentElement.appendChild(el);
-      }
-      if (typeof el.showModal === "function" && !el.open) el.showModal();
-      el.style.setProperty("display", "flex", "important");
-      el.style.setProperty("visibility", "visible", "important");
-      const stepEl = el.querySelector("#wp-progress-step");
-      const fill = el.querySelector("#wp-progress-fill");
-      if (stepEl) stepEl.textContent = ${JSON.stringify(step)};
-      if (fill) fill.style.width = "${Math.round(ratio * 100)}%";
-      if (Math.abs((window.scrollY || 0) - held) > 1) window.scrollTo(0, held);
-      return true;
-    })()`,
-    returnByValue: true,
+async function startProgress(tabId) {
+  const read = async (path) => {
+    const response = await fetch(chrome.runtime.getURL(path));
+    return btoa(String.fromCharCode(...new Uint8Array(await response.arrayBuffer())));
+  };
+  const [logo, font] = await Promise.all([read("icons/icon48.png"), read("fonts/roboto-latin-wght-normal.woff2")]);
+  await evaluate(tabId, mountCaptureProgress, [], {
+    logo, font, heading: t("captureHeading"), help: t("captureHelp"),
   });
+  await chrome.action.setTitle({ tabId, title: t("captureHeading") });
+  await chrome.action.setBadgeText({ tabId, text: "0%" });
 }
 
-async function concealProgress(tabId) {
-  await send(tabId, "Runtime.evaluate", {
-    expression: `(() => {
-      const el = document.getElementById("wp-progress");
-      if (el) {
-        el.style.setProperty("display", "none", "important");
-        el.style.setProperty("visibility", "hidden", "important");
-      }
-      return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 40))));
-    })()`,
-    awaitPromise: true,
-    returnByValue: true,
-  });
-}
-
-async function clearProgress(tabId) {
-  await send(tabId, "Runtime.evaluate", {
-    expression: `(() => {
-      document.getElementById("wp-progress")?.remove();
-      document.getElementById("wp-progress-style")?.remove();
-      document.documentElement.classList.remove("wp-capturing");
-    })()`,
-    returnByValue: true,
-  });
+async function showProgress(tabId, percent) {
+  const job = jobs.get(tabId);
+  if (job.progress !== percent) {
+    job.progress = percent;
+    await chrome.action.setBadgeText({ tabId, text: percent + "%" });
+  }
+  await evaluate(tabId, displayCaptureProgress, [], percent);
 }
 
 function surfaceTooTall(bytes, viewport) {
@@ -843,20 +792,15 @@ async function captureInner(tabId, info) {
   let clientHeight = Math.max(1, box.height);
   let previousScrollTop = 0;
   let truncated = false;
-  const overlap = captureOverlap(clientHeight);
-  const estimated = Math.max(
-    1,
-    Math.ceil(Math.min(raw.scrollHeight, CAP) / Math.max(1, clientHeight - overlap)),
-  );
-
-  await showProgress(tabId, 1, estimated);
   await settleScroll(tabId, 0);
   const opened = await readScroller(tabId);
   if (!opened) {
-    await clearProgress(tabId);
     const hiddenCount = await hideForSlice(tabId, true);
+    await evaluate(tabId, hideCaptureProgress);
+    const frame = await grabViewport(tabId);
+    await showProgress(tabId, 99);
     return {
-      image: await shotToPng([await grabViewport(tabId)]),
+      image: await shotToPng([frame]),
       hidden: [hiddenCount],
       slices: 1,
       path: "inner-scroll",
@@ -869,10 +813,11 @@ async function captureInner(tabId, info) {
   clientHeight = Math.max(1, box.height);
   await waitForSlice(tabId);
   await sleep(90);
-  await concealProgress(tabId);
   hidden.push(await hideForSlice(tabId, true));
+  await evaluate(tabId, hideCaptureProgress);
   const first = await grabViewport(tabId);
-  await showProgress(tabId, 1, estimated);
+  let percent = capturePercent(clientHeight, Math.min(raw.scrollHeight, CAP));
+  await showProgress(tabId, percent);
   const firstSize = pngSize(first);
   const scaleX = firstSize ? firstSize.width / Math.max(1, info.cssWidth) : info.dpr || 1;
   const scaleY = firstSize ? firstSize.height / viewport : info.dpr || 1;
@@ -905,11 +850,9 @@ async function captureInner(tabId, info) {
       truncated = true;
       break;
     }
-    await showProgress(tabId, tiles.length + 1, estimated);
     await settleScroll(tabId, target);
     await waitForSlice(tabId);
     await sleep(90);
-    await concealProgress(tabId);
     const hiddenCount = await hideForSlice(tabId, true);
     const fresh = await readScroller(tabId);
     if (!fresh || Math.abs((fresh.scrollTop || 0) - target) > 2) {
@@ -919,8 +862,9 @@ async function captureInner(tabId, info) {
     box = contentBox(fresh);
     clientHeight = Math.max(1, box.height);
     const scrollTop = fresh.scrollTop || 0;
+    await evaluate(tabId, hideCaptureProgress);
     const frame = await grabViewport(tabId);
-    await showProgress(tabId, tiles.length + 1, estimated);
+    await showProgress(tabId, percent);
     const rect = deviceBox(box, scaleX, scaleY);
     const viewBytes = await cropDevicePixels(frame, rect);
     const view = await imageGray(viewBytes);
@@ -963,6 +907,8 @@ async function captureInner(tabId, info) {
         blend,
       });
       hidden.push(hiddenCount);
+      percent = Math.max(percent, capturePercent(scrollTop + clientHeight, Math.min(fresh.scrollHeight, CAP)));
+      await showProgress(tabId, percent);
     } else if (scrollTop >= maxScroll - 1) {
       reachedEnd = true;
       break;
@@ -974,9 +920,7 @@ async function captureInner(tabId, info) {
       break;
     }
   }
-  await showProgress(tabId, tiles.length, tiles.length, "finish");
   const image = await composeInner(tiles, info.cssWidth);
-  await clearProgress(tabId);
   return {
     image,
     hidden,
@@ -1057,12 +1001,10 @@ async function captureSurface(tabId, info) {
   let previousBytes = null;
   let guard = 0;
   let reachable = cssHeight;
-  const total = Math.max(1, Math.ceil(cssHeight / Math.max(1, viewport - overlap)));
   while (committed < cssHeight - 1 && guard < 80) {
     guard += 1;
     throwIfAborted(tabId);
     const target = committed === 0 ? 0 : Math.max(0, committed - overlap);
-    await showProgress(tabId, tiles.length + 1, total);
     const pos = await settleScroll(tabId, target);
     if (!pos.settled) break;
     await waitForSlice(tabId);
@@ -1071,10 +1013,10 @@ async function captureSurface(tabId, info) {
     reachable = Math.min(cssHeight, (Number(pos.maxScroll) || 0) + pos.viewport);
     if (committed > 0 && docEnd <= committed + 1) break;
     await sleep(90);
-    await concealProgress(tabId);
     hidden.push(await hideForSlice(tabId, committed === 0));
+    await evaluate(tabId, hideCaptureProgress);
     const tile = await grabViewport(tabId);
-    await showProgress(tabId, tiles.length + 1, total);
+    await showProgress(tabId, capturePercent(committed, reachable));
     if (surfaceTooTall(tile, pos.viewport)) {
       console.info("[page-to-pdf] surface taller than the viewport, using scroll-stitch");
       return null;
@@ -1085,6 +1027,7 @@ async function captureSurface(tabId, info) {
       tiles.push(first);
       previousBytes = first;
       committed = actual + keep;
+      await showProgress(tabId, capturePercent(committed, reachable));
       continue;
     }
     const joined = await joinFrame(previousBytes, tile, committed - actual, pos.viewport, overlap);
@@ -1095,11 +1038,10 @@ async function captureSurface(tabId, info) {
     tiles.push(joined.rows);
     previousBytes = tile;
     committed = docEnd;
+    await showProgress(tabId, capturePercent(committed, reachable));
   }
   if (!tiles.length) return null;
-  await showProgress(tabId, tiles.length, tiles.length, "finish");
   const image = await shotToPng(tiles);
-  await clearProgress(tabId);
   return {
     image,
     hidden,
@@ -1127,7 +1069,6 @@ async function scrollStitch(tab, cssHeight, info) {
   let guard = 0;
   let reachable = cssHeight;
   try {
-    const total = Math.max(1, Math.ceil(cssHeight / Math.max(1, viewportGuess - overlap)));
     while (committed < cssHeight - 1 && guard < 80) {
       guard += 1;
       if (switched) throw new Error(t("wrongTab"));
@@ -1136,7 +1077,7 @@ async function scrollStitch(tab, cssHeight, info) {
       await attach(tracked.id);
       let pos;
       try {
-        await showProgress(tracked.id, slices.length + 1, total);
+        await showProgress(tracked.id, capturePercent(committed, reachable));
         const settled = await settleScroll(tracked.id, target);
         await waitForSlice(tracked.id);
         pos = {
@@ -1145,8 +1086,11 @@ async function scrollStitch(tab, cssHeight, info) {
           height: Math.min(cssHeight, settled.maxScroll + settled.viewport),
           settled: settled.settled !== false,
         };
-        await concealProgress(tracked.id);
-        if (pos.settled) hidden.push(await hideForSlice(tracked.id, committed === 0));
+        if (pos.settled) {
+          hidden.push(await hideForSlice(tracked.id, committed === 0));
+          await sleep(90);
+          await evaluate(tracked.id, hideCaptureProgress);
+        }
       } finally {
         await detach(tracked.id);
       }
@@ -1154,7 +1098,6 @@ async function scrollStitch(tab, cssHeight, info) {
       reachable = pos.height;
       if (!pos.settled) break;
       if (committed > 0 && docEnd <= committed + 1) break;
-      await sleep(90);
       if (switched) throw new Error(t("wrongTab"));
       const bytes = await captureThisTab(tracked);
       if (!previousBytes) {
@@ -1174,14 +1117,13 @@ async function scrollStitch(tab, cssHeight, info) {
     }
     if (!slices.length) throw new Error(t("stitchFailed"));
     await attach(tracked.id);
+    let image;
     try {
-      await showProgress(tracked.id, slices.length, slices.length, "finish");
-    } catch {
-      /* the tab may already be gone */
+      await showProgress(tracked.id, capturePercent(committed, reachable));
+      image = await shotToPng(slices);
+    } finally {
+      await detach(tracked.id);
     }
-    const image = await shotToPng(slices);
-    await clearProgress(tracked.id).catch(() => {});
-    await detach(tracked.id);
     return {
       image,
       hidden,
@@ -1217,7 +1159,7 @@ async function openResult(id) {
   });
 }
 
-async function saveCapture(tab, shot, scroller, started, pageTruncated = false) {
+async function saveCapture(tab, shot, scroller, started, pageTruncated = false, afterSave) {
   const { image } = shot;
   const captureMeta = {
     path: shot.path,
@@ -1244,6 +1186,7 @@ async function saveCapture(tab, shot, scroller, started, pageTruncated = false) 
     title: safeName(tab.title),
     created: Date.now(),
   });
+  await afterSave?.();
   await openResult(id);
   return { id, ...result };
 }
@@ -1286,7 +1229,7 @@ async function capture(tab, mode = "full") {
     const job = { url: tab.url || tab.pendingUrl || "", navigated: false };
     jobs.set(tabId, job);
     job.docUrl = await evaluate(tabId, beginPageCapture, [], crypto.randomUUID());
-    await showProgress(tabId, 1, 1, "prepare");
+    await startProgress(tabId);
     const info = await evaluate(tabId, preparePage, [viewportArea, chooseScrollMode, findMarkedScroller, pageElements]);
     const started = Date.now();
     console.info(
@@ -1303,11 +1246,10 @@ async function capture(tab, mode = "full") {
       await send(tabId, "Page.enable");
       throwIfAborted(tabId);
       if (info.scrollMode === "viewport") {
-        await showProgress(tabId, 1, 1);
-        await concealProgress(tabId);
         const hiddenCount = await hideForSlice(tabId, true);
+        await evaluate(tabId, hideCaptureProgress);
         const tile = await grabViewport(tabId);
-        await clearProgress(tabId);
+        await showProgress(tabId, 99);
         shot = { image: await shotToPng([tile]), hidden: [hiddenCount], slices: 1, path: "viewport", incomplete: false };
       } else if (info.scrollMode === "inner") {
         shot = await captureInner(tabId, info);
@@ -1320,7 +1262,10 @@ async function capture(tab, mode = "full") {
     if (!shot) shot = await scrollStitch(tab, info.cssHeight, info);
     await assertSameDocument(tabId, job.docUrl);
     throwIfAborted(tabId);
-    return await saveCapture(tab, shot, info.scroller || "document", started, info.truncated);
+    return await saveCapture(tab, shot, info.scroller || "document", started, info.truncated, async () => {
+      await restore(tabId, true);
+      prepared = false;
+    });
   } finally {
     if (prepared) {
       try {

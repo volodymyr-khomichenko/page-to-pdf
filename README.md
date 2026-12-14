@@ -7,6 +7,7 @@ Page to AI uses English across the extension, website, and product materials. Th
 ## Capture and prepare
 
 - Click the Page to AI icon and choose **Full Page** or **Visible Area**. Visible Area captures the current viewport at its scroll position. Alt+Shift+Y captures the full page directly.
+- Full Page capture shows a static progress screen. The percentage follows the amount captured, and the editor opens once the screenshot is saved and the webpage is restored.
 - Full Page keeps sticky headers and sidebars from repeating. Fixed lower overlays are hidden during capture, and an in-flow sticky footer appears once at its natural position.
 - In **Crop**, drag to select a rectangle, resize it from any corner or edge midpoint, or move it by dragging inside. **Apply** uses the selected source pixels in all exports. **Reset crop** restores the original when the image has no applied redactions. [Crop details](docs/crop.md)
 - **Redact** replaces selected areas with opaque black pixels in the working image. Restoring the original requires confirmation, including after a reload. [Redaction details](docs/redact.md)

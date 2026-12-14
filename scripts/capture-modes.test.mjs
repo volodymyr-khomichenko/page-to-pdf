@@ -278,6 +278,34 @@ test("both Chrome capture modes support Crop, Redact and clipboard feedback and 
       return { width: innerWidth * devicePixelRatio, height: innerHeight * devicePixelRatio };
     });
     assert.equal(await source.evaluate(() => scrollY), 710);
+    await source.evaluate(() => {
+      window.captureProgress = [];
+      new MutationObserver(() => {
+        const dialog = document.getElementById("wp-progress")?.shadowRoot?.querySelector("dialog");
+        if (!dialog || dialog === window.observedCaptureDialog) return;
+        window.observedCaptureDialog = dialog;
+        const track = dialog.querySelector('[role="progressbar"]');
+        const read = () => {
+          const { x, y, width, height } = dialog.querySelector(".content").getBoundingClientRect();
+          const { backgroundColor, fontFamily } = getComputedStyle(dialog);
+          window.captureProgress.push({
+            value: Number(track.getAttribute("aria-valuenow")),
+            label: dialog.querySelector(".percent").textContent,
+            heading: dialog.querySelector("h1").textContent,
+            help: dialog.querySelector(".help").textContent,
+            logo: dialog.querySelector("canvas").getContext("2d").getImageData(24, 4, 1, 1).data[3] > 0,
+            bar: getComputedStyle(track).height,
+            color: getComputedStyle(dialog.querySelector(".fill")).backgroundColor,
+            backgroundColor,
+            fontFamily,
+            center: [Math.round(x + width / 2), Math.round(y + height / 2)],
+            animations: dialog.getAnimations({ subtree: true }).length,
+          });
+        };
+        read();
+        new MutationObserver(read).observe(track, { attributeFilter: ["aria-valuenow"] });
+      }).observe(document.documentElement, { childList: true });
+    });
     assert.equal(await worker.evaluate(async () => (await chrome.commands.getAll())
       .find((command) => command.name === "capture-full-page")?.shortcut), "Alt+Shift+Y");
 
@@ -325,6 +353,7 @@ test("both Chrome capture modes support Crop, Redact and clipboard feedback and 
     assert.deepEqual([visible.info.width, visible.info.height], [viewport.width, viewport.height]);
     assert.deepEqual(visible.info.firstColor, [0, 128, 0, 255]);
     assert.deepEqual(await source.evaluate(() => [scrollY, window.captureScrollEvents]), [710, 0]);
+    assert.deepEqual(await source.evaluate(() => window.captureProgress), []);
     await verifyCrop(visible);
     await verifyCopy(visible.page);
     await verifyQuickShare(visible.page, browser, fixtureUrl, ["https://chatgpt.com/", "https://claude.ai/"]);
@@ -344,6 +373,38 @@ test("both Chrome capture modes support Crop, Redact and clipboard feedback and 
     assert.notEqual(full.info.path, "visible-area");
     assert.equal(full.info.height, 2100);
     assert.deepEqual(full.info.firstColor, [204, 0, 0, 255]);
+    const progress = await source.evaluate(() => ({
+      reports: window.captureProgress,
+      overlay: Boolean(document.getElementById("wp-progress")),
+      fonts: [...document.fonts].filter((font) => font.family === "Page to AI Roboto").length,
+      scroll: scrollY,
+    }));
+    const values = progress.reports.map(({ value }) => value);
+    assert.equal(values[0], 0);
+    assert.equal(values[1], Math.floor(100 * viewport.height / full.info.height));
+    assert.deepEqual(values.slice(-2), [99, 100]);
+    assert.ok(values.every((value, index) => index === 0 || value > values[index - 1]));
+    for (const report of progress.reports) {
+      assert.deepEqual(report, {
+        value: report.value, label: report.value + "%", heading: "Capturing your page...",
+        help: "Your screenshot will be ready shortly.", logo: true, bar: "4px", color: "rgb(36, 73, 216)",
+        backgroundColor: "rgb(244, 246, 250)", fontFamily: '"Page to AI Roboto", Roboto, Arial, sans-serif',
+        center: progress.reports[0].center, animations: 0,
+      });
+    }
+    assert.deepEqual(progress.reports[0].center, [viewport.width / 2, viewport.height / 2]);
+    assert.equal(progress.overlay, false);
+    assert.equal(progress.fonts, 0);
+    assert.equal(progress.scroll, 710);
+    const overlayPixels = await full.page.$eval("#shot", (image) => {
+      const { naturalWidth: width, naturalHeight: height } = image;
+      const canvas = new OffscreenCanvas(width, height);
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0);
+      const pixels = new Uint32Array(context.getImageData(0, 0, width, height).data.buffer);
+      return pixels.some((pixel) => pixel === 0xfffaf6f4);
+    });
+    assert.equal(overlayPixels, false, "progress background leaked into the captured PNG");
     await verifyCrop(full);
     await verifyCopy(full.page);
     await verifyQuickShare(full.page, browser, fixtureUrl, ["https://gemini.google.com/",
