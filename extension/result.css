@@ -118,6 +118,15 @@ button.primary {
   color: var(--stamp-fg);
 }
 
+.copy-labels { display: grid; }
+.copy-labels > span { grid-area: 1 / 1; }
+#copy:not([data-copied]) :is(.copied-label, .copied-icon),
+#copy[data-copied] :is(.label, .copy-icon) { visibility: hidden; }
+#copy[data-copied] {
+  background: #166534;
+  border-color: #166534;
+}
+
 button:disabled {
   opacity: 0.45;
   cursor: default;

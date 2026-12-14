@@ -98,7 +98,80 @@ async function verifyCrop({ page, info }) {
   await page.waitForSelector("#copy:not(:disabled)");
 }
 
-test("the Chrome action opens a capture selector and both choices use the result tab", { timeout: 60_000 }, async (t) => {
+async function verifyCopy(page) {
+  await page.locator("#redact").click();
+  await page.focus("#crop-surface");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.locator("#redact-apply").click();
+  await page.waitForFunction(() => document.querySelector("#status").textContent.includes("Redactions applied"));
+  const appearance = () => page.$eval("#copy", (button) => {
+    const { width, height } = button.getBoundingClientRect();
+    return {
+      label: button.innerText.trim(),
+      color: getComputedStyle(button).backgroundColor,
+      icon: getComputedStyle(button.querySelector(".copy-icon")).visibility,
+      check: getComputedStyle(button.querySelector(".copied-icon")).visibility,
+      width, height,
+    };
+  });
+  const initial = await appearance();
+  assert.equal(initial.label, "COPY");
+  assert.equal(initial.color, "rgb(36, 73, 216)");
+  assert.equal(initial.icon, "visible");
+  assert.equal(initial.check, "hidden");
+  await page.evaluate(() => {
+    const write = navigator.clipboard.write;
+    navigator.clipboard.write = () => new Promise((resolve, reject) => {
+      window.rejectCopy = () => {
+        navigator.clipboard.write = write;
+        reject(new Error("Test clipboard failure"));
+      };
+    });
+  });
+  await page.locator("#copy").click();
+  await page.waitForFunction(() => Boolean(window.rejectCopy));
+  assert.deepEqual(await appearance(), initial);
+  await page.evaluate(() => window.rejectCopy());
+  await page.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Could not copy the image."));
+  assert.deepEqual(await appearance(), initial);
+
+  await page.evaluate(() => {
+    const button = document.querySelector("#copy");
+    window.copyTransitions = [];
+    new MutationObserver(() => window.copyTransitions.push(performance.now()))
+      .observe(button, { attributeFilter: ["data-copied"] });
+  });
+  await page.locator("#copy").click();
+  await page.waitForSelector("#copy[data-copied]");
+  assert.deepEqual(await appearance(), { ...initial, label: "COPIED", color: "rgb(22, 101, 52)", icon: "hidden", check: "visible" });
+  const copied = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    const png = await item.getType("image/png");
+    const preview = await (await fetch(document.querySelector("#shot").src)).blob();
+    const decode = async (blob) => {
+      const bitmap = await createImageBitmap(blob);
+      const { width, height } = bitmap;
+      const context = new OffscreenCanvas(width, height).getContext("2d");
+      context.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      return context.getImageData(0, 0, width, height);
+    };
+    const copiedImage = await decode(png);
+    const currentImage = await decode(preview);
+    const matches = copiedImage.width === currentImage.width && copiedImage.height === currentImage.height &&
+      copiedImage.data.every((value, index) => value === currentImage.data[index]);
+    const pixels = new Uint32Array(copiedImage.data.buffer);
+    return { matches, hasRedaction: pixels.includes(0xff000000) };
+  });
+  assert.deepEqual(copied, { matches: true, hasRedaction: true });
+  await page.waitForSelector("#copy:not([data-copied])", { timeout: 6000 });
+  const [shown, cleared] = await page.evaluate(() => window.copyTransitions);
+  assert.ok(cleared - shown >= 2990);
+  assert.deepEqual(await appearance(), initial);
+}
+
+test("both Chrome capture modes support Crop, Redact and clipboard feedback", { timeout: 60_000 }, async (t) => {
   const executablePath = process.env.PAGE_TO_PDF_NO_CHROME === "1" ? null :
     [process.env.CHROME_PATH, "/usr/bin/google-chrome", "/usr/bin/chromium"].find((file) => file && existsSync(file));
   if (!executablePath) {
@@ -131,6 +204,7 @@ test("the Chrome action opens a capture selector and both choices use the result
       (item) => item.type() === "service_worker" && item.url().startsWith(`chrome-extension://${id}/`),
     )).worker();
     const origin = `chrome-extension://${id}`;
+    await browser.defaultBrowserContext().overridePermissions(origin, ["clipboard-read", "clipboard-write"]);
     const results = () => browser.targets().filter((item) => item.url().startsWith(`${origin}/result.html?id=`));
     const source = (await browser.pages())[0];
     await source.goto(`http://127.0.0.1:${server.address().port}/`);
@@ -187,6 +261,7 @@ test("the Chrome action opens a capture selector and both choices use the result
     assert.deepEqual(visible.info.firstColor, [0, 128, 0, 255]);
     assert.deepEqual(await source.evaluate(() => [scrollY, window.captureScrollEvents]), [710, 0]);
     await verifyCrop(visible);
+    await verifyCopy(visible.page);
     await visible.page.close();
 
     popup = await openCapturePopup(browser, id, source);
@@ -204,6 +279,7 @@ test("the Chrome action opens a capture selector and both choices use the result
     assert.equal(full.info.height, 2100);
     assert.deepEqual(full.info.firstColor, [204, 0, 0, 255]);
     await verifyCrop(full);
+    await verifyCopy(full.page);
     assert.equal(results().length, 1);
   } finally {
     await browser?.close();

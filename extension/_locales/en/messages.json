@@ -129,6 +129,9 @@
   "screenshotManagement": {
     "message": "Screenshot management"
   },
+  "copyConfirmed": {
+    "message": "Copied"
+  },
   "copied": {
     "message": "Image copied. Paste into your AI chat with $SHORTCUT$.",
     "placeholders": {

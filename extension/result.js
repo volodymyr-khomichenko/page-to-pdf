@@ -39,6 +39,7 @@ let view = null;
 let busy = false;
 let editMode = "";
 let copying = false;
+let copyFeedbackTimer;
 let restoreOnLoad = false;
 
 function t(key, substitutions) {
@@ -136,6 +137,7 @@ async function showPreview(blob, { cropped = false, redacted = false, restore = 
     throw error;
   }
   const previous = view;
+  resetCopyFeedback();
   view = { blob, url, cropped, redacted, width: next.naturalWidth, height: next.naturalHeight };
   image.replaceWith(next);
   image.removeAttribute("src");
@@ -354,15 +356,25 @@ function pasteShortcut() {
   return t("pasteKeys");
 }
 
+function resetCopyFeedback() {
+  clearTimeout(copyFeedbackTimer);
+  copyButton.removeAttribute("data-copied");
+}
+
 copyButton.addEventListener("click", async () => {
   if (copyButton.disabled || copying) return;
   const current = view;
+  resetCopyFeedback();
   copying = true;
   updateControls();
   status.textContent = "";
   try {
     await copyPng(current.blob);
-    if (view === current) status.textContent = t("copied", pasteShortcut());
+    if (view === current) {
+      copyButton.setAttribute("data-copied", "");
+      copyFeedbackTimer = setTimeout(resetCopyFeedback, 3000);
+      status.textContent = t("copied", pasteShortcut());
+    }
   } catch {
     if (view === current) status.textContent = t("copyFailed");
   } finally {
@@ -391,6 +403,7 @@ deleteButton.addEventListener("click", async () => {
   updateControls();
   try {
     await deleteShot(id);
+    resetCopyFeedback();
     if (view) URL.revokeObjectURL(view.url);
     restoreOnLoad = false;
     view = null;

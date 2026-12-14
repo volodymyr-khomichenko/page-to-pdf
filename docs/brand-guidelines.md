@@ -17,6 +17,7 @@ The 16 px drawing fits the same forms to the pixel grid, with slightly stronger 
 | Role | Value |
 | --- | --- |
 | Accent and mark | `#2449D8` |
+| Copy PNG success | `#166534` |
 | Canvas and mark foreground | `#FFFFFF` |
 | Text | `#111827` |
 | Secondary text | `#526071` |
