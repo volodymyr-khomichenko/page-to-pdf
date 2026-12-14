@@ -101,11 +101,12 @@ async function assertLayout(page, width) {
     const toolbar = document.querySelector(".toolbar");
     const controls = ["pdf", "a4", "png", "copy", "delete", "crop", "redact"]
       .map((id) => document.getElementById(id))
-      .concat(document.querySelector("summary"));
+      .concat(document.querySelector("summary"), ...document.querySelectorAll("[data-ai-url]"));
     const rects = controls.map((element) => element.getBoundingClientRect());
     return {
       overflow: document.documentElement.scrollWidth > innerWidth,
       height: toolbar.offsetHeight,
+      groups: [...toolbar.children].map((group) => [group.offsetWidth, group.offsetHeight]),
       sizes: rects.map(({ height, width, left, right }) => ({ height, width, left, right })),
       overlaps: rects.some((rect, i) => rects.slice(i + 1).some((next) =>
         rect.left < next.right && next.left < rect.right && rect.top < next.bottom && next.top < rect.bottom)),
@@ -117,8 +118,10 @@ async function assertLayout(page, width) {
   assert.ok(layout.sizes.every((button) => button.height >= 28 && button.height <= 32
     && button.width > 0 && button.left >= 0 && button.right <= width), `controls clipped at ${width}px`);
   if (desktopWidths.includes(width)) {
-    assert.ok(layout.height >= 60 && layout.height <= 72, `toolbar height ${layout.height} at ${width}px`);
-    assert.ok(layout.sizes[2].left > width / 3 && layout.sizes[2].right < 2 * width / 3, "PNG group is not centered");
+    assert.ok(layout.height >= 60 && layout.height <= 72,
+      `toolbar height ${layout.height} at ${width}px; group sizes: ${JSON.stringify(layout.groups)}`);
+    assert.ok(layout.sizes[1].right < layout.sizes[2].left && layout.sizes[3].right < layout.sizes[8].left,
+      "PNG exports are separated from PDF exports and AI services");
     assert.ok(layout.sizes[4].left > 0.85 * width, "management actions are clustered with exports");
     assert.ok(layout.preview > 920, "preview is still limited by the old 920px cap");
   }
@@ -156,7 +159,11 @@ test("result toolbar separates exports and keeps copy, privacy and deletion loca
       ["Save as PDF", "Save or copy image"]);
     assert.deepEqual(await page.$$eval(".toolbar button.primary", (buttons) => buttons.map((button) => button.id)),
       ["copy"]);
-    assert.equal(await page.$("[data-ai]"), null);
+    assert.equal(await page.$eval("#ai-label", (label) => label.textContent), "Open in AI");
+    assert.deepEqual(await page.$$eval("[data-ai-url]", (buttons) => buttons.map((button) => [
+      button.title, button.getAttribute("aria-label"),
+      button.firstElementChild.complete && button.firstElementChild.naturalWidth > 0,
+    ])), ["ChatGPT", "Claude", "Gemini", "Grok", "Perplexity"].map((name) => [name, name, true]));
     for (const width of [...desktopWidths, ...narrowWidths]) {
       const filename = desktopWidths.includes(width) || width === 390 ? `toolbar-after-${width}.png` : undefined;
       await snapshot(page, width, filename);
@@ -165,10 +172,13 @@ test("result toolbar separates exports and keeps copy, privacy and deletion loca
 
     await snapshot(page, 390);
     await page.keyboard.press("Tab");
-    for (const id of ["pdf", "a4", "png", "copy", "crop", "redact", ""]) {
-      assert.deepEqual(await page.evaluate(() => [document.activeElement.id, document.activeElement.matches(":focus-visible")]),
-        [id, true]);
-      if (id) await page.keyboard.press("Tab");
+    for (const name of ["pdf", "a4", "png", "copy", "ChatGPT", "Claude", "Gemini", "Grok",
+      "Perplexity", "crop", "redact", "SUMMARY"]) {
+      assert.deepEqual(await page.evaluate(() => {
+        const button = document.activeElement;
+        return [button.id || button.title || button.tagName, button.matches(":focus-visible")];
+      }), [name, true]);
+      if (name !== "SUMMARY") await page.keyboard.press("Tab");
     }
     assert.equal(await page.evaluate(() => document.activeElement.tagName), "SUMMARY");
     await page.keyboard.press("Enter");

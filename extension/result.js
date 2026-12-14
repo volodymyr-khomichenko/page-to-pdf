@@ -11,10 +11,11 @@ const storageNote = document.querySelector("#storage-note");
 let image = document.querySelector("#shot");
 const pngButton = document.querySelector("#png");
 const copyButton = document.querySelector("#copy");
+const aiButtons = document.querySelectorAll("[data-ai-url]");
 const pdfButton = document.querySelector("#pdf");
 const a4Button = document.querySelector("#a4");
 const deleteButton = document.querySelector("#delete");
-const exports = [pngButton, copyButton, pdfButton, a4Button];
+const exports = [pngButton, copyButton, pdfButton, a4Button, ...aiButtons];
 const cropReset = document.querySelector("#crop-reset");
 const restoreButton = document.querySelector("#restore-original");
 const restoreDialog = document.querySelector("#restore-dialog");
@@ -361,27 +362,40 @@ function resetCopyFeedback() {
   copyButton.removeAttribute("data-copied");
 }
 
-copyButton.addEventListener("click", async () => {
-  if (copyButton.disabled || copying) return;
+async function copyCurrentImage(button) {
+  if (button.disabled || copying) return;
   const current = view;
   resetCopyFeedback();
   copying = true;
   updateControls();
   status.textContent = "";
   try {
-    await copyPng(current.blob);
-    if (view === current) {
-      copyButton.setAttribute("data-copied", "");
-      copyFeedbackTimer = setTimeout(resetCopyFeedback, 3000);
-      status.textContent = t("copied", pasteShortcut());
+    try {
+      await copyPng(current.blob);
+    } catch {
+      status.textContent = t("copyFailed");
+      return;
     }
-  } catch {
-    if (view === current) status.textContent = t("copyFailed");
+    const shortcut = pasteShortcut();
+    copyButton.setAttribute("data-copied", "");
+    copyFeedbackTimer = setTimeout(resetCopyFeedback, 3000);
+    status.textContent = t("copied", shortcut);
+    if (button.dataset.aiUrl) {
+      try {
+        // Creating a tab with a fixed URL needs no tabs or host permission.
+        await chrome.tabs.create({ url: button.dataset.aiUrl });
+      } catch {
+        status.textContent = t("aiOpenFailed", [button.title, shortcut]);
+      }
+    }
   } finally {
     copying = false;
     updateControls();
   }
-});
+}
+
+copyButton.addEventListener("click", () => copyCurrentImage(copyButton));
+for (const button of aiButtons) button.addEventListener("click", () => copyCurrentImage(button));
 
 pngButton.addEventListener("click", () => {
   withBusy(pngButton, async () => {

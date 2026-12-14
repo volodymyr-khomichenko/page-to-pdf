@@ -45,6 +45,26 @@
             </button>
           </div>
         </section>
+        <section class="group group-ai" aria-labelledby="ai-label">
+          <span id="ai-label" class="group-label" data-i18n="openInAi">Open in AI</span>
+          <div class="actions">
+            <button type="button" data-ai-url="https://chatgpt.com/" title="ChatGPT" aria-label="ChatGPT" disabled>
+              <img class="icon" src="icons/ai/openai.svg" alt="" />
+            </button>
+            <button type="button" data-ai-url="https://claude.ai/" title="Claude" aria-label="Claude" disabled>
+              <img class="icon" src="icons/ai/claude.svg" alt="" />
+            </button>
+            <button type="button" data-ai-url="https://gemini.google.com/" title="Gemini" aria-label="Gemini" disabled>
+              <img class="icon" src="icons/ai/gemini.svg" alt="" />
+            </button>
+            <button type="button" data-ai-url="https://grok.com/" title="Grok" aria-label="Grok" disabled>
+              <img class="icon" src="icons/ai/grok.svg" alt="" />
+            </button>
+            <button type="button" data-ai-url="https://www.perplexity.ai/" title="Perplexity" aria-label="Perplexity" disabled>
+              <img class="icon" src="icons/ai/perplexity.svg" alt="" />
+            </button>
+          </div>
+        </section>
         <div class="group group-management" role="group" aria-labelledby="management-label">
           <span id="management-label" hidden data-i18n="screenshotManagement">Screenshot management</span>
           <div class="editing-actions" role="group" aria-label="Editing" data-aria-label="editActions">
@@ -61,9 +81,9 @@
               </svg>
               <span data-i18n="redactButton">Redact</span>
             </button>
-            <button id="crop-reset" class="quiet" type="button" hidden disabled data-i18n="cropReset">Reset crop</button>
-            <button id="restore-original" class="quiet" type="button" hidden disabled data-i18n="restoreOriginal">Restore original</button>
           </div>
+          <button id="crop-reset" class="quiet" type="button" hidden disabled data-i18n="cropReset">Reset crop</button>
+          <button id="restore-original" class="quiet" type="button" hidden disabled data-i18n="restoreOriginal">Restore original</button>
           <details class="privacy">
             <summary class="quiet" data-i18n="privacy">Privacy</summary>
             <div class="privacy-panel">

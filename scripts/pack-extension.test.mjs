@@ -21,6 +21,12 @@ test("candidate ZIPs preserve the manual upgrade path and the Store layout", () 
     "fonts/roboto-OFL.txt"]) {
     assert.ok(storeEntries[file], `Missing packaged selector asset: ${file}`);
   }
+  const serviceIcons = Array.from(strFromU8(storeEntries["result.html"]).matchAll(/src="(icons\/ai\/[^"]+)"/g),
+    ([, file]) => file);
+  assert.equal(serviceIcons.length, 5);
+  for (const file of [...serviceIcons, "icons/ai/LICENSE.txt"]) {
+    assert.ok(storeEntries[file], `Missing packaged AI control asset: ${file}`);
+  }
   assert.deepEqual(Object.keys(manualEntries).sort(), [
     ...Object.keys(storeEntries).map((name) => `page-to-pdf/${name}`),
     "page-to-pdf/README.txt",

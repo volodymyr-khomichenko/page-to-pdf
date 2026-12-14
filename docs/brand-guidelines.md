@@ -26,6 +26,8 @@ The 16 px drawing fits the same forms to the pixel grid, with slightly stronger 
 
 Use Roboto with Arial and sans-serif fallbacks. Use 400 for body copy, 500 for emphasis, and 700 for product names and primary actions. Keep the blue accent for the mark, primary actions, links, and focus. The interface uses restrained 3 px corners.
 
+The **Open in AI** group uses locally bundled, monochrome service marks at 16 px in 30 px controls. Provide English service names for tooltips and accessible labels. Keep the filled primary action for Copy PNG.
+
 ## Asset locations
 
 | Asset | Location |
@@ -33,6 +35,7 @@ Use Roboto with Arial and sans-serif fallbacks. Use 400 for body copy, 500 for e
 | Master SVG | [`public/brand/page-to-ai.svg`](../public/brand/page-to-ai.svg) |
 | Pixel-fitted toolbar SVG | [`public/brand/icon16.svg`](../public/brand/icon16.svg) |
 | Chrome PNGs, 16, 32, 48 and 128 px | [`extension/icons/`](../extension/icons/) and [`public/brand/`](../public/brand/) |
+| Open in AI service marks | [`extension/icons/ai/`](../extension/icons/ai/). SVGs from [LobeHub Icons](https://github.com/lobehub/lobe-icons/tree/c71762f85b4eb965f369de91a1063cd5cebbd623/packages/static-svg/icons), with the bundled MIT notice. |
 | Website favicons | [`public/favicon.svg`](../public/favicon.svg) and [`public/favicon.ico`](../public/favicon.ico) |
 | Protected Preview | `public/brand/icon48.png` serves as the wordmark icon and favicon |
 | English product screenshots and social card | [`src/assets/page-to-ai/`](../src/assets/page-to-ai/) |

@@ -115,7 +115,7 @@
     "message": "Privacy policy"
   },
   "privacyDetails": {
-    "message": "This browser keeps up to five successful screenshots. New captures replace the oldest, and failed captures don’t replace them. Delete removes this screenshot from browser storage. Copied images and downloaded files stay separate."
+    "message": "This browser keeps up to five successful screenshots. New captures replace the oldest, and failed captures don’t replace them. Delete removes this screenshot from browser storage. Copied images and downloaded files stay separate. Open in AI copies the image and opens the service. You choose whether to paste it."
   },
   "localStorageNote": {
     "message": "Stored in this browser"
@@ -131,6 +131,16 @@
   },
   "copyConfirmed": {
     "message": "Copied"
+  },
+  "openInAi": {
+    "message": "Open in AI"
+  },
+  "aiOpenFailed": {
+    "message": "Image copied, but $SERVICE$ could not open. Open it manually and paste with $SHORTCUT$.",
+    "placeholders": {
+      "service": { "content": "$1", "example": "ChatGPT" },
+      "shortcut": { "content": "$2", "example": "Ctrl+V" }
+    }
   },
   "copied": {
     "message": "Image copied. Paste into your AI chat with $SHORTCUT$.",

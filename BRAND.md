@@ -38,6 +38,7 @@ Match khomichenko.com: **Roboto** at 400, 500, and 700, then Arial, then sans-se
 
 - Buttons: 3px corner radius, min-height 44px, uppercase, bold. Primary is a solid accent. Secondary is a white fill with an accent border.
 - The result toolbar uses 30px buttons and 16px action icons so the preview can use more of the window. Copy in the PNG group is the only filled accent action. Other exports use outlined buttons, and Privacy and Delete use quiet text controls.
+- Open in AI uses a separate group of outlined icon buttons with accessible English service names and monochrome service marks.
 - Crop uses an outlined toolbar action. During selection, a thin accent outline and a muted scrim show which pixels will be kept. Four corner handles and four edge handles resize the rectangle. Its interior serves as the move target after a selection is drawn. Apply and Cancel appear only while editing the selection.
 - Redact sits beside Crop as an outlined editing action. Redaction areas are opaque black so they match the exported pixels. The result view keeps the note about the local original visible while a redacted image is active.
 - Zoom & Fit uses compact outlined controls in the metadata row. The same controls move into the temporary editing bar during Crop and Redact.

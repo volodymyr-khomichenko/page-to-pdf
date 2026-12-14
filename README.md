@@ -12,6 +12,7 @@ Page to AI uses English across the extension, website, and product materials. Th
 - **Redact** replaces selected areas with opaque black pixels in the working image. Restoring the original requires confirmation, including after a reload. [Redaction details](docs/redact.md)
 - **Zoom & Fit** changes the preview scale from 10% to 400% and stays available while editing. All exports use the current image at its available resolution. [Zoom details](docs/zoom.md)
 - Use **Copy** to paste the current image into an app that accepts images, or download a PNG, a single-page PDF, or a multi-page A4 PDF. [PDF details](docs/pdf.md)
+- Under **Open in AI**, choose ChatGPT, Claude, Gemini, Grok, or Perplexity. The extension copies the current PNG with all applied edits, then opens the service in a new tab. You paste the image yourself. If copying fails, the service stays closed and you can download the PNG instead.
 
 ## Install or update
 

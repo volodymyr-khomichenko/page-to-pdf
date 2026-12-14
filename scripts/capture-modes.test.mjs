@@ -98,8 +98,91 @@ async function verifyCrop({ page, info }) {
   await page.waitForSelector("#copy:not(:disabled)");
 }
 
+async function assertClipboardMatchesPreview(page) {
+  const copied = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    const png = await item.getType("image/png");
+    const preview = await (await fetch(document.querySelector("#shot").src)).blob();
+    const decode = async (blob) => {
+      const bitmap = await createImageBitmap(blob);
+      const { width, height } = bitmap;
+      const context = new OffscreenCanvas(width, height).getContext("2d");
+      context.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      return context.getImageData(0, 0, width, height);
+    };
+    const copiedImage = await decode(png);
+    const currentImage = await decode(preview);
+    const matches = copiedImage.width === currentImage.width && copiedImage.height === currentImage.height &&
+      copiedImage.data.every((value, index) => value === currentImage.data[index]);
+    const pixels = new Uint32Array(copiedImage.data.buffer);
+    return { matches, hasRedaction: pixels.includes(0xff000000) };
+  });
+  assert.deepEqual(copied, { matches: true, hasRedaction: true });
+}
+
+async function verifyQuickShare(page, browser, fixtureUrl, destinations) {
+  await page.evaluate((fixture) => {
+    const create = chrome.tabs.create.bind(chrome.tabs);
+    window.launches = [];
+    chrome.tabs.create = async (options) => {
+      window.launches.push({
+        options,
+        confirmed: document.querySelector("#copy").hasAttribute("data-copied") &&
+          document.querySelector("#status").textContent.startsWith("Image copied."),
+      });
+      if (window.rejectTab) throw new Error("Test tab creation failure");
+      // Exercise real tab creation while keeping test requests and screenshots local.
+      return create({ ...options, url: fixture + "/ai-fixture" });
+    };
+
+    const write = navigator.clipboard.write;
+    navigator.clipboard.write = () => new Promise((_, reject) => {
+      window.rejectShare = () => {
+        navigator.clipboard.write = write;
+        reject(new Error("Test clipboard failure"));
+      };
+    });
+  }, fixtureUrl);
+  const button = (url) => `[data-ai-url="${url}"]`;
+  const first = button(destinations[0]);
+  const openTabs = (await browser.pages()).length;
+  await page.focus(first);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => Boolean(window.rejectShare));
+  await page.evaluate((selector) => document.querySelector(selector).click(), first);
+  assert.equal(await page.$$eval("[data-ai-url]:disabled", (buttons) => buttons.length), 5);
+  assert.deepEqual(await page.evaluate(() => window.launches), []);
+  assert.equal(await page.$("#copy[data-copied]"), null);
+  await page.evaluate(() => window.rejectShare());
+  await page.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Could not copy the image."));
+  assert.equal((await browser.pages()).length, openTabs);
+  assert.deepEqual(await page.evaluate(() => window.launches), []);
+
+  for (const url of destinations) {
+    const opened = browser.waitForTarget((target) => target.url() === fixtureUrl + "/ai-fixture");
+    await page.locator(button(url)).click();
+    const tab = await (await opened).asPage();
+    assert.equal((await browser.pages()).length, openTabs + 1);
+    await tab.close();
+    await page.bringToFront();
+    await page.waitForSelector(button(url) + ":not(:disabled)");
+    await assertClipboardMatchesPreview(page);
+  }
+  assert.deepEqual(await page.evaluate(() => window.launches),
+    destinations.map((url) => ({ options: { url }, confirmed: true })));
+
+  await page.evaluate(() => { window.rejectTab = true; });
+  await page.locator(first).click();
+  await page.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Image copied, but "));
+  assert.equal((await browser.pages()).length, openTabs);
+  assert.ok(await page.$("#copy[data-copied]"));
+  await assertClipboardMatchesPreview(page);
+}
+
 async function verifyCopy(page) {
   await page.locator("#redact").click();
+  assert.equal(await page.$$eval("[data-ai-url]:disabled", (buttons) => buttons.length), 5);
   await page.focus("#crop-surface");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
@@ -145,33 +228,14 @@ async function verifyCopy(page) {
   await page.locator("#copy").click();
   await page.waitForSelector("#copy[data-copied]");
   assert.deepEqual(await appearance(), { ...initial, label: "COPIED", color: "rgb(22, 101, 52)", icon: "hidden", check: "visible" });
-  const copied = await page.evaluate(async () => {
-    const [item] = await navigator.clipboard.read();
-    const png = await item.getType("image/png");
-    const preview = await (await fetch(document.querySelector("#shot").src)).blob();
-    const decode = async (blob) => {
-      const bitmap = await createImageBitmap(blob);
-      const { width, height } = bitmap;
-      const context = new OffscreenCanvas(width, height).getContext("2d");
-      context.drawImage(bitmap, 0, 0);
-      bitmap.close();
-      return context.getImageData(0, 0, width, height);
-    };
-    const copiedImage = await decode(png);
-    const currentImage = await decode(preview);
-    const matches = copiedImage.width === currentImage.width && copiedImage.height === currentImage.height &&
-      copiedImage.data.every((value, index) => value === currentImage.data[index]);
-    const pixels = new Uint32Array(copiedImage.data.buffer);
-    return { matches, hasRedaction: pixels.includes(0xff000000) };
-  });
-  assert.deepEqual(copied, { matches: true, hasRedaction: true });
+  await assertClipboardMatchesPreview(page);
   await page.waitForSelector("#copy:not([data-copied])", { timeout: 6000 });
   const [shown, cleared] = await page.evaluate(() => window.copyTransitions);
   assert.ok(cleared - shown >= 2990);
   assert.deepEqual(await appearance(), initial);
 }
 
-test("both Chrome capture modes support Crop, Redact and clipboard feedback", { timeout: 60_000 }, async (t) => {
+test("both Chrome capture modes support Crop, Redact and clipboard feedback and Quick Share", { timeout: 60_000 }, async (t) => {
   const executablePath = process.env.PAGE_TO_PDF_NO_CHROME === "1" ? null :
     [process.env.CHROME_PATH, "/usr/bin/google-chrome", "/usr/bin/chromium"].find((file) => file && existsSync(file));
   if (!executablePath) {
@@ -207,7 +271,8 @@ test("both Chrome capture modes support Crop, Redact and clipboard feedback", { 
     await browser.defaultBrowserContext().overridePermissions(origin, ["clipboard-read", "clipboard-write"]);
     const results = () => browser.targets().filter((item) => item.url().startsWith(`${origin}/result.html?id=`));
     const source = (await browser.pages())[0];
-    await source.goto(`http://127.0.0.1:${server.address().port}/`);
+    const fixtureUrl = `http://127.0.0.1:${server.address().port}`;
+    await source.goto(fixtureUrl);
     const viewport = await source.evaluate(() => {
       window.scrollTo(0, 710);
       return { width: innerWidth * devicePixelRatio, height: innerHeight * devicePixelRatio };
@@ -262,6 +327,7 @@ test("both Chrome capture modes support Crop, Redact and clipboard feedback", { 
     assert.deepEqual(await source.evaluate(() => [scrollY, window.captureScrollEvents]), [710, 0]);
     await verifyCrop(visible);
     await verifyCopy(visible.page);
+    await verifyQuickShare(visible.page, browser, fixtureUrl, ["https://chatgpt.com/", "https://claude.ai/"]);
     await visible.page.close();
 
     popup = await openCapturePopup(browser, id, source);
@@ -280,6 +346,14 @@ test("both Chrome capture modes support Crop, Redact and clipboard feedback", { 
     assert.deepEqual(full.info.firstColor, [204, 0, 0, 255]);
     await verifyCrop(full);
     await verifyCopy(full.page);
+    await verifyQuickShare(full.page, browser, fixtureUrl, ["https://gemini.google.com/",
+      "https://grok.com/", "https://www.perplexity.ai/"]);
+    await full.page.setViewport({ width: 1120, height: 540 });
+    await full.page.waitForFunction(() => {
+      const toolbar = document.querySelector(".toolbar");
+      return toolbar.clientWidth > 1000 && toolbar.scrollWidth <= toolbar.clientWidth &&
+        document.querySelector("#delete").getBoundingClientRect().right <= toolbar.clientWidth;
+    });
     assert.equal(results().length, 1);
   } finally {
     await browser?.close();

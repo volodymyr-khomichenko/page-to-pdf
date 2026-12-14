@@ -29,7 +29,9 @@ export function packExtension({ root = repo, store = false } = {}) {
     .map((entry) => entry.name);
   const fonts = ["roboto-latin-wght-normal.woff2", "roboto-OFL.txt"]
     .map((name) => `fonts/${name}`);
-  const files = new Set(["manifest.json", ...runtime, messages, ...fonts,
+  const serviceIcons = ["openai.svg", "claude.svg", "gemini.svg", "grok.svg", "perplexity.svg", "LICENSE.txt"]
+    .map((name) => `icons/ai/${name}`);
+  const files = new Set(["manifest.json", ...runtime, messages, ...fonts, ...serviceIcons,
     ...Object.values(manifest.icons), ...Object.values(manifest.action.default_icon)]);
   if (!store) files.add("README.txt");
   const prefix = store ? "" : "page-to-pdf/";

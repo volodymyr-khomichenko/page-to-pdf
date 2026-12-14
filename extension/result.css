@@ -33,7 +33,7 @@ body {
 
 .toolbar {
   display: grid;
-  grid-template-columns: repeat(3, minmax(max-content, 1fr));
+  grid-template-columns: repeat(3, minmax(max-content, 1fr)) minmax(365px, 1.25fr);
   align-items: center;
   min-height: 64px;
   padding: 8px clamp(12px, 1.5vw, 32px);
@@ -55,7 +55,34 @@ body {
   padding-inline: 12px;
 }
 
-.group-image { justify-content: center; }
+.group-image, .group-ai { justify-content: center; }
+.group-ai {
+  flex-direction: column;
+  gap: 3px;
+}
+.group-ai .group-label { white-space: nowrap; }
+.group-ai button {
+  position: relative;
+  width: 30px;
+  padding: 0;
+  border-color: var(--line);
+}
+.group-ai button:not(:disabled):hover { border-color: var(--stamp); }
+.group-ai button:focus-visible::after {
+  content: attr(title);
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--paper);
+  color: var(--ink);
+  letter-spacing: normal;
+  text-transform: none;
+}
 .group-management {
   position: relative;
   justify-content: flex-end;
@@ -379,13 +406,19 @@ main { padding: 12px clamp(8px, 1.5vw, 24px) 32px; }
 .error h1 { margin: 0 0 8px; font-size: 22px; }
 .error p { margin: 0; color: var(--muted); line-height: 1.5; }
 
-@media (max-width: 1100px) {
+@media (max-width: 1160px) {
   .toolbar { grid-template-columns: 1fr 1fr; gap: 10px; }
   .group { flex-wrap: wrap; }
   .actions { flex: 0 1 auto; flex-wrap: wrap; }
-  .group-image { justify-content: flex-start; }
+  .group-image, .group-ai { justify-content: flex-start; }
+  .group.group-ai {
+    padding: 4px 0 0;
+    border-inline-start: 0;
+    border-top: 1px solid var(--line);
+    flex-direction: row;
+    gap: 8px;
+  }
   .group.group-management {
-    grid-column: 1 / -1;
     padding: 4px 0 0;
     border-inline-start: 0;
     border-top: 1px solid var(--line);
@@ -405,11 +438,12 @@ main { padding: 12px clamp(8px, 1.5vw, 24px) 32px; }
   .meta-row { top: 0; border-bottom: 1px solid var(--line); }
   .editing .meta-row { top: auto; }
   .group { justify-content: space-between; gap: 6px; }
-  .group.group-image {
+  .group.group-image, .group.group-ai {
     padding: 8px 0 0;
     border-inline-start: 0;
     border-top: 1px solid var(--line);
   }
+  .group-ai button:last-child:focus-visible::after { left: auto; right: 0; transform: none; }
   .group.group-management { justify-content: flex-end; }
 }
 
