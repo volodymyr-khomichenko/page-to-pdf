@@ -1,5 +1,5 @@
 import { capturePercent, displayCaptureProgress, hideCaptureProgress, mountCaptureProgress, removeCaptureProgress } from "./capture-progress.js";
-import { beginPageCapture, findMarkedScroller, framesNeedWait, hideOverlays, pageElements, preparePage, restorePage } from "./page-fns.js";
+import { beginPageCapture, findMarkedScroller, framesNeedWait, hideOverlays, pageElements, preparePage, putStickyInFlow, rememberCaptureStyle, restorePage } from "./page-fns.js";
 import { chooseScrollMode, contentBox, captureOverlap, seamBandCss, innerScrollTarget, matchBandOffset, nextInnerStrip, sidebarColumns, viewportArea } from "./scroll-plan.js";
 import { captureErrorKind, captureIsIncomplete, fitsWorkingCanvas, innerComposition, isForeignTab, planOutputSize, sameDocumentUrl, sanitizeStoredError, shouldRestoreDocument, workingTileHeight } from "./capture-rules.js";
 import { putShot } from "./idb.js";
@@ -853,7 +853,7 @@ async function captureInner(tabId, info) {
     await settleScroll(tabId, target);
     await waitForSlice(tabId);
     await sleep(90);
-    const hiddenCount = await hideForSlice(tabId, true);
+    const hiddenCount = await hideForSlice(tabId, false);
     const fresh = await readScroller(tabId);
     if (!fresh || Math.abs((fresh.scrollTop || 0) - target) > 2) {
       break;
@@ -978,8 +978,8 @@ async function waitForSlice(tabId) {
   }
 }
 
-async function hideForSlice(tabId, bottomOnly) {
-  const report = await evaluate(tabId, hideOverlays, [pageElements], { bottomOnly });
+async function hideForSlice(tabId, firstSlice) {
+  const report = await evaluate(tabId, hideOverlays, [pageElements, rememberCaptureStyle, putStickyInFlow], { firstSlice });
   if (report?.count) {
     console.info("[page-to-pdf] hidden", report.count, (report.names || []).join(", "));
     await send(tabId, "Runtime.evaluate", {
@@ -1087,8 +1087,8 @@ async function scrollStitch(tab, cssHeight, info) {
           settled: settled.settled !== false,
         };
         if (pos.settled) {
-          hidden.push(await hideForSlice(tracked.id, committed === 0));
           await sleep(90);
+          hidden.push(await hideForSlice(tracked.id, committed === 0));
           await evaluate(tracked.id, hideCaptureProgress);
         }
       } finally {
@@ -1230,7 +1230,7 @@ async function capture(tab, mode = "full") {
     jobs.set(tabId, job);
     job.docUrl = await evaluate(tabId, beginPageCapture, [], crypto.randomUUID());
     await startProgress(tabId);
-    const info = await evaluate(tabId, preparePage, [viewportArea, chooseScrollMode, findMarkedScroller, pageElements]);
+    const info = await evaluate(tabId, preparePage, [viewportArea, chooseScrollMode, findMarkedScroller, pageElements, rememberCaptureStyle, putStickyInFlow]);
     const started = Date.now();
     console.info(
       "[page-to-pdf] page",

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import puppeteer from "puppeteer-core";
+import puppeteer, { TargetCloseError } from "puppeteer-core";
 import { openCapturePopup } from "./capture-popup.mjs";
 
 async function drag(page, from, to) {
@@ -346,7 +346,10 @@ test("both Chrome capture modes support Crop, Redact and clipboard feedback and 
     });
     const nativeCapture = browser.waitForTarget((item) => item.url().startsWith(`${origin}/result.html?id=`));
     await popup.focus('[data-mode="visible"]');
-    await popup.keyboard.press("Enter");
+    await popup.keyboard.press("Enter").catch((error) => {
+      // Enter starts capture and closes the popup, sometimes before keyup is acknowledged.
+      if (!(error instanceof TargetCloseError)) throw error;
+    });
     const visible = await readResult(await nativeCapture);
     assert.equal(popup.isClosed(), true);
     assert.equal(visible.info.path, "visible-area");

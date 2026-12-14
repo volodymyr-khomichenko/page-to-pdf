@@ -39,7 +39,7 @@ Analysts, researchers, marketers, support and operations teams, and other freque
 
 ## Approved first-release scope
 
-- Full-page visual capture of the active tab, including supported nested scrollers. Keep fixed bottom overlays from obscuring content and keep in-flow sticky footers at their natural position.
+- Full-page visual capture of the active tab, including supported nested scrollers. Recheck for floating widgets and banners on each frame. Keep sticky page content in its natural position and restore the active tab after capture.
 - Visible-area capture takes a single PNG of the active tab at its current scroll position. Both capture modes open the same result tab with editing and export controls.
 - A compact result view with a screenshot preview, title and dimensions, two export groups, Open in AI, and local privacy and deletion controls. Support keyboard navigation and narrow windows.
 - Copy PNG as the primary handoff. PNG download, single-page PDF, and multi-page A4 PDF all use the current preview.

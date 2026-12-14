@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Floating overlay capture fixture</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fcfaf4; font: 18px system-ui, sans-serif; }
+  nav { position: sticky; top: 0; height: 54px; background: #4466ae; color: white; z-index: 20; }
+  main { display: grid; grid-template-columns: 190px 1fr; gap: 16px; padding: 20px; align-items: start; }
+  aside { position: sticky; top: 65px; height: 140px; background: #16717e; color: white; }
+  article section { height: 260px; background: #bcdfc7; border-top: 6px solid #578a67; padding: 25px; }
+  article section:nth-of-type(even) { background: #f2cc8f; }
+  article iframe { border: none; width: 270px; height: 130px; }
+  article footer { position: sticky; bottom: 0; height: 56px; background: #955fac; color: white; }
+  .fixture-overlay { position: fixed; z-index: 50; border: 0; width: 52px; height: 44px; inset: auto auto 10px; }
+  .fixture-overlay iframe { display: block; border: 0; width: 100%; height: 100%; }
+  [data-reference] .fixture-overlay { opacity: 0 !important; }
+  #intercom-container { right: 12px; background: #bf7b58; }
+  .crisp-client { right: 14px; bottom: 75px; background: #da4432; }
+  #drift-widget { right: 12px; bottom: 135px; background: #a8138a; }
+  #tawk-min-container { left: 12px; background: #882279; }
+  #chat-widget-container { left: 12px; bottom: 75px; background: #234386; }
+  #hubspot-messages-iframe-container { left: 12px; bottom: 135px; background: #0f805f; }
+  #support-frame-wrapper { right: 12px; bottom: 190px; width: 203px; height: 126px; background: #ea39cb; }
+  .promo-banner { inset: 0 0 auto; width: 100%; height: 32px; background: #e11f19; }
+  #onetrust-banner-sdk { bottom: 0; left: 230px; width: 360px; height: 80px; background: #492cbd; }
+  .sticky-cta { position: sticky; bottom: 0; width: 140px; height: 38px; z-index: 25; background: #d839ee; }
+  #floating-button { bottom: 12px; left: 38%; background: #e65f2b; }
+  .late-widget { bottom: 12px; right: 86px; background: #14993e; }
+  #drift-widget-reused { bottom: 65px; right: 86px; background: #825f16; }
+</style>
+<body>
+<nav>Account navigation</nav>
+<main>
+  <aside>Section links</aside>
+  <article>
+    <section><h1>Account overview</h1><p>The source content must survive every overlay.</p></section>
+    <section><iframe id="in-flow-embed" title="Zendesk help article" src="FRAME_ORIGIN/article"></iframe></section>
+    <section>Orders</section>
+    <section>Contacts</section>
+    <section>Billing</section>
+    <section>Reports</section>
+    <div class="fixture-overlay sticky-cta" style="--checkpoint: preserved">Buy now</div>
+    <footer>End of account details</footer>
+  </article>
+</main>
+<div class="fixture-overlay promo-banner">New customer offer</div>
+<div class="fixture-overlay" id="onetrust-banner-sdk">Use of cookies</div>
+<button class="fixture-overlay" id="intercom-container" aria-label="Chat"></button>
+<div class="fixture-overlay crisp-client"></div>
+<div class="fixture-overlay" id="drift-widget"></div>
+<div class="fixture-overlay" id="drift-widget-reused" style="--fixture: reused"></div>
+<div class="fixture-overlay" id="tawk-min-container"></div>
+<div class="fixture-overlay" id="chat-widget-container"></div>
+<div class="fixture-overlay" id="hubspot-messages-iframe-container"></div>
+<div class="fixture-overlay" id="support-frame-wrapper" style="opacity: 1 !important; transition: opacity 250ms">
+  <iframe title="Zendesk support launcher" src="FRAME_ORIGIN/widget"></iframe>
+</div>
+<button class="fixture-overlay" id="floating-button" aria-label="Back to top"></button>
+<script>
+  if (location.pathname.endsWith("/reference")) document.body.dataset.reference = "";
+  if (location.pathname.endsWith("/short")) {
+    for (const section of document.querySelectorAll("section:not(:first-of-type)")) section.remove();
+  }
+  new MutationObserver((_, watchHost) => {
+    const track = document.querySelector("#wp-progress")?.shadowRoot?.querySelector("[role=progressbar]");
+    if (!track) return;
+    watchHost.disconnect();
+    new MutationObserver((_, watchProgress) => {
+      const percentage = Number(track.getAttribute("aria-valuenow"));
+      if (percentage < 1 || percentage > 98) return;
+      if (window.lateWidgetAt) {
+        if (!document.body.hasAttribute("data-reference")) {
+          document.querySelector("#intercom-container").style.setProperty("opacity", "1", "important");
+        }
+        watchProgress.disconnect();
+        return;
+      }
+      window.lateWidgetAt = percentage;
+      window.reusedWidget = document.querySelector("#drift-widget-reused");
+      window.reusedWidget.remove();
+      const widget = document.createElement("div");
+      widget.className = "fixture-overlay late-widget";
+      widget.setAttribute("aria-label", "Chat widget");
+      widget.style.setProperty("--fixture", "dynamic");
+      document.body.append(widget);
+    }).observe(track, { attributeFilter: ["aria-valuenow"] });
+  }).observe(document.documentElement, { childList: true });
+</script>
+</body>

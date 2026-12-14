@@ -130,27 +130,12 @@ export async function preparePage() {
     scroller.el.setAttribute("data-wp-saved-scroll", String(scroller.el.scrollTop || 0));
   }
 
-  function unstick(el) {
-    // Relative positioning retains the normal space and the containing block
-    // for absolute children. Auto insets keep the box at its flow position.
-    el.setAttribute("data-wp-sticky", JSON.stringify(el.getAttribute("style")));
-    el.style.setProperty("position", "relative", "important");
-    el.style.setProperty("inset", "auto", "important");
-  }
-
   function normalizeSticky() {
-    if (scroller.mode === "inner") {
-      for (const el of pageElements(scroller.el)) {
-        if (getComputedStyle(el).position === "sticky") unstick(el);
-      }
-    }
     for (const el of pageElements(document)) {
       const style = getComputedStyle(el);
-      if (style.position !== "sticky" || style.bottom === "auto") continue;
-      if (style.top === "auto" || el.matches("footer, [role='contentinfo']")) unstick(el);
+      if (style.position === "sticky") putStickyInFlow(el, style);
     }
   }
-
   normalizeSticky();
   const root = scroller.el;
   function scroll(top) {
@@ -266,258 +251,142 @@ export async function preparePage() {
   };
 }
 
-export async function hideOverlays({ bottomOnly }) {
+export function rememberCaptureStyle(el) {
+  const root = document.documentElement;
+  const styles = root.pageToAiCaptureStyles ??= new Map();
+  if (!styles.has(el)) styles.set(el, { original: el.getAttribute("style"), sticky: false, edge: false, hidden: false });
+  return styles.get(el);
+}
+
+export function putStickyInFlow(el, style) {
+  // Keep the original space in the layout and the positioning context for children.
+  const original = rememberCaptureStyle(el);
+  original.sticky = true;
+  original.edge = [style.top, style.right, style.bottom, style.left].some((inset) => Math.abs(parseFloat(inset)) <= 24);
+  el.style.setProperty("position", "relative", "important");
+  el.style.setProperty("inset", "auto", "important");
+}
+
+export function hideOverlays({ firstSlice }) {
+  const root = document.documentElement;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const names = [];
+  const previousFixed = firstSlice ? new WeakMap() : root.pageToAiFixedPositions || new WeakMap();
+  root.pageToAiFixedPositions = previousFixed;
+  const pinned = new Map();
+  const widgetHints = [];
+  const viewportEdge = Math.max(24, Math.min(72, Math.min(vw, vh) * 0.09));
+  const navigation = "header, nav, aside, [role='banner'], [role='navigation'], [role='complementary']";
+  const widgetIdentifiers = [
+    /^(?:intercom[-_](?:app|container|frame|launcher|lightweight|messenger|widget)|crisp[-_](?:client|chatbox))/i,
+    /^(?:drift[-_](?:frame|widget)|zendesk[-_](?:launcher|widget)|tawk[-_](?:chat|widget|iframe|launcher|min|max))/i,
+    /^(?:(?:livechat|chat)[-_]widget|livechat[-_](?:compact|fullscreen)|(?:hubspot|hs)[-_]messages)/i,
+    /^(?:onetrust[-_](?:banner|consent|pc)|cybotcookiebotdialog)/i,
+  ];
+  const widgetLabels = [
+    /\b(?:chat(?:[ _-]?(?:bot|box|bubble|button|launcher|widget|window|with us|support))?|live[ _-]?chat)\b/i,
+    /\b(?:support[ _-](?:launcher|bubble|widget|button)|cookie[ _-]?(?:banner|consent|notice|popup|preferences|policy))\b/i,
+    /\b(?:promo|promotion|promotional|newsletter|offer|discount|sale)[ _-](?:banner|bar|modal|popup)\b/i,
+    /\b(?:(?:sticky|floating)[ _-]?(?:cta|action|button)|(?:back|scroll)[ _-]?to[ _-]?top)\b/i,
+  ];
+  const vendorDomains = [
+    "intercom.io", "intercomcdn.com", "crisp.chat", "drift.com", "driftt.com", "driftcdn.com",
+    "zendesk.com", "zdassets.com", "zopim.com", "tawk.to", "livechatinc.com", "livechat-static.com",
+    "hubspot.com", "hubspotusercontent.net", "usemessages.com",
+  ];
 
-  function saveStyle(el) {
-    if (!el.hasAttribute("data-wp-style")) {
-      el.setAttribute("data-wp-style", JSON.stringify(el.getAttribute("style")));
-    }
-  }
-
-  function label(el) {
-    const id = el.id ? `#${el.id}` : "";
-    const raw = String(el.className || "");
-    const cls = raw.split(/\s+/).filter(Boolean).slice(0, 2).join(".");
-    return `${el.tagName.toLowerCase()}${id}${cls ? `.${cls}` : ""}`;
-  }
-
-  function textColumn() {
-    const samples = [];
-    const h1 = document.querySelector("h1");
-    let h1w = 0;
-    if (h1) {
-      const rect = h1.getBoundingClientRect();
-      if (rect.width >= 80 && rect.height >= 8) {
-        samples.push(rect);
-        h1w = rect.width;
+  function hint(el) {
+    const tokens = [el.id, ...(el.getAttribute("class") || "").split(/\s+/), el.getAttribute("name")];
+    if (tokens.some((token) => token && widgetIdentifiers.some((pattern) => pattern.test(token)))) return 2;
+    if (el.tagName === "IFRAME") {
+      if (el.matches("#launcher, #webWidget") && /zendesk|messaging window|web widget/i.test(el.title)) return 2;
+      try {
+        const { hostname } = new URL(el.src);
+        if (vendorDomains.some((domain) => hostname === domain || hostname.endsWith("." + domain))) return 2;
+      } catch {
+        // A frame without a URL can still have an identifying label.
       }
     }
-    const scope =
-      document.querySelector("#mw-content-text, article, [role='main'], main") || document.body;
-    for (const p of scope.querySelectorAll("p")) {
-      if (p.closest("nav, aside, header, footer, [role='navigation']")) continue;
-      const rect = p.getBoundingClientRect();
-      if (rect.width < 160 || rect.height < 14 || rect.width > vw * 0.94) continue;
-      if (h1w >= 280 && rect.width > h1w * 1.6) continue;
-      samples.push(rect);
-      if (samples.length >= 6) break;
-    }
-    if (!samples.length) return { left: vw * 0.18, right: vw * 0.82, width: vw * 0.64 };
-    const left = Math.min(...samples.map((rect) => rect.left));
-    const right = Math.max(...samples.map((rect) => rect.right));
-    if (right - left < 140) return { left: vw * 0.18, right: vw * 0.82, width: vw * 0.64 };
-    return { left, right, width: right - left };
+    const labels = [...tokens, el.getAttribute("title"), el.getAttribute("aria-label"), el.getAttribute("data-testid")];
+    return labels.some((value) => value && widgetLabels.some((pattern) => pattern.test(value.replaceAll("_", "-")))) ? 1 : 0;
   }
 
-  function inDemo(el) {
-    let node = el;
-    while (node) {
-      if (node.nodeType === 1) {
-        const tag = node.tagName;
-        if (
-          tag === "IFRAME" ||
-          tag === "OBJECT" ||
-          tag === "EMBED" ||
-          tag === "INTERACTIVE-EXAMPLE" ||
-          tag.startsWith("MDN-PLAY")
-        ) {
-          return true;
-        }
-        const cls = String(node.className || "");
-        if (/sandpack|sp-preview|sp-stack|sp-wrapper|sp-layout/i.test(cls)) return true;
-      }
-      const root = node.getRootNode?.();
-      if (root instanceof ShadowRoot) {
-        node = root.host;
-        continue;
-      }
-      node = node.parentElement;
-    }
-    return false;
-  }
-
-  function mark(el, hard) {
-    if (!el || el === document.body || el === document.documentElement) return false;
-    if (el.id === "wp-progress" || el.closest?.("#wp-progress")) return false;
-    if (!el.hasAttribute("data-wp-style")) {
-      const cs = getComputedStyle(el);
-      if (cs.display === "none" || cs.visibility === "hidden") return false;
-      saveStyle(el);
-      el.style.setProperty("visibility", "hidden", "important");
-      if (hard) el.style.setProperty("overflow", "hidden", "important");
-      names.push(label(el));
-    }
-    if (!hard) return true;
-    const box = el.getBoundingClientRect();
-    for (const child of el.querySelectorAll("*")) {
-      if (child.hasAttribute("data-wp-style") || inDemo(child)) continue;
-      const rect = child.getBoundingClientRect();
-      const overflow = getComputedStyle(child).overflowY;
-      const spills = overflow === "auto" || overflow === "scroll" || rect.height > box.height + 24 || rect.bottom > vh + 4;
-      if (!spills) continue;
-      saveStyle(child);
-      child.style.setProperty("display", "none", "important");
-      names.push(label(child));
-    }
-    return true;
-  }
-
-  if (!document.body) return { count: 0, names: [] };
-  // Tiled captures already contain these page rows, so even keeping a fixed
-  // footer on the final frame would cover content. Hide the whole layer.
+  // Walk the DOM once. Frames are classified from their outer element and URL.
+  // Reading their documents is unnecessary, even when the widget is cross-origin.
   for (const el of pageElements(document)) {
-    if (el === document.body || el === document.documentElement) continue;
+    if (el === root || el === document.body || el.id === "wp-progress" || el.closest("#wp-progress")) continue;
     const style = getComputedStyle(el);
-    if (style.position !== "fixed" || style.display === "none" || Number(style.opacity) === 0) continue;
-    const rect = el.getBoundingClientRect();
-    const footer = el.matches("footer, [role='contentinfo']");
-    const visibleWidth = Math.min(rect.right, vw) - Math.max(rect.left, 0);
-    if (rect.height <= 0 || rect.top < vh / 2 || rect.top >= vh || visibleWidth <= 0) continue;
-    if (rect.bottom < vh - Math.max(32, vh * 0.1) || (!footer && visibleWidth < vw * 0.45)) continue;
-    saveStyle(el);
+    if (style.position === "sticky") putStickyInFlow(el, style);
+    const original = root.pageToAiCaptureStyles?.get(el);
+    const sticky = Boolean(original?.sticky);
+    if (style.position === "fixed" || sticky) {
+      const rect = el.getBoundingClientRect();
+      const width = Math.min(vw, rect.right) - Math.max(0, rect.left);
+      const height = Math.min(vh, rect.bottom) - Math.max(0, rect.top);
+      if (width >= 8 && height >= 8 && style.visibility === "visible" && Number(style.opacity) > 0) {
+        pinned.set(el, { rect, width, height, sticky, z: Number.parseInt(style.zIndex, 10) || 0, hint: hint(el) });
+      }
+    } else if (el.tagName === "IFRAME" || el.id || el.hasAttribute("class") || el.hasAttribute("data-testid")) {
+      const strength = hint(el);
+      if (strength && style.display !== "none" && style.visibility === "visible") widgetHints.push([el, strength]);
+    }
+  }
+
+  for (const [el, strength] of widgetHints) {
+    // A provider frame or launcher can sit inside an anonymous fixed wrapper.
+    // Do not promote a small child to a whole navigation or fixed application shell.
+    for (let parent = el.parentElement || el.getRootNode().host; parent;
+      parent = parent.parentElement || parent.getRootNode().host) {
+      if (parent.matches(navigation) || parent.matches("main, article, [role='main']")) break;
+      const entry = pinned.get(parent);
+      if (!entry) continue;
+      const rect = el.getBoundingClientRect();
+      const area = entry.rect.width * entry.rect.height;
+      if (rect.width * rect.height >= area * 0.25 || (strength === 2 && area < vw * vh * 0.2)) {
+        entry.hint = Math.max(entry.hint, strength);
+      }
+      break;
+    }
+  }
+
+  const hidden = [];
+  for (const [el, { rect, width, height, sticky, z, hint: strength }] of pinned) {
+    const left = Math.abs(rect.left) <= viewportEdge;
+    const right = Math.abs(vw - rect.right) <= viewportEdge;
+    const top = Math.abs(rect.top) <= viewportEdge;
+    const bottom = Math.abs(vh - rect.bottom) <= viewportEdge;
+    const corner = (left || right) && (top || bottom);
+    const edge = left || right || top || bottom || (sticky && root.pageToAiCaptureStyles.get(el).edge);
+    const broad = width >= vw * 0.45;
+    const bar = broad && height <= Math.max(132, vh * 0.28);
+    const shell = el.matches("main, article, [role='main'], [data-wp-scroller]");
+    const nav = el.matches(navigation);
+    const action = el.matches("button, a[href], [role='button']");
+    const compact = rect.width <= 96 && rect.height <= 96;
+    const bounded = width * height <= vw * vh * 0.65;
+    const matchedWidget = (strength === 2 && (edge || z >= 5)) ||
+      (strength === 1 && (edge || z >= 5) && (bounded || el.matches("[role='dialog'], dialog")));
+    const floatingAction = !sticky && action && compact && corner && z >= 3;
+    // Keep the established fixed-bottom-bar correction, including fixed footers.
+    const bottomBar = !sticky && bottom && rect.top >= vh / 2 &&
+      (bar || el.matches("footer, [role='contentinfo']"));
+
+    const previous = previousFixed.get(el);
+    const sidePanel = (left || right) && width <= vw * 0.4 && height >= vh * 0.4;
+    const fixedChrome = nav || (!el.matches("iframe, embed, object") && ((bar && top) || sidePanel));
+    const repeatedFixed = !sticky && fixedChrome && bounded && previous &&
+      Math.abs(previous.left - rect.left) <= 2 && Math.abs(previous.top - rect.top) <= 2;
+    if (!sticky && fixedChrome && !previous) previousFixed.set(el, { left: rect.left, top: rect.top });
+    const knownWidget = strength === 2 && matchedWidget && !el.matches("nav, [role='navigation']");
+    const floatingOverlay = knownWidget || (!nav && (matchedWidget || floatingAction || bottomBar));
+    if (shell || (!floatingOverlay && !repeatedFixed)) continue;
+    const original = rememberCaptureStyle(el);
+    original.hidden = true;
     el.style.setProperty("transition-property", "none", "important");
     el.style.setProperty("opacity", "0", "important");
-    names.push(label(el));
+    hidden.push(el.id ? "#" + el.id : el.tagName.toLowerCase());
   }
-  if (bottomOnly) return { count: names.length, names: names.slice(0, 16) };
-  const content = textColumn();
-
-  function overlapRatio(rect) {
-    const overlap = Math.max(
-      0,
-      Math.min(rect.right, content.right) - Math.max(rect.left, content.left),
-    );
-    return content.width > 0 ? overlap / content.width : 1;
-  }
-
-  function outside(rect) {
-    if (rect.width < 8 || rect.height < 8) return false;
-    if (rect.width > vw * 0.55) return false;
-    return overlapRatio(rect) < 0.15;
-  }
-
-  function up(node) {
-    if (!node) return null;
-    const root = node.getRootNode?.();
-    if (root instanceof ShadowRoot) return root.host;
-    return node.parentElement;
-  }
-
-  function topPinned(el) {
-    let top = null;
-    let node = el;
-    while (node && node !== document.body && node !== document.documentElement) {
-      const cs = getComputedStyle(node);
-      if (cs.position === "sticky" || cs.position === "fixed") top = node;
-      node = up(node);
-    }
-    return top;
-  }
-
-  function isBar(rect) {
-    const center = (content.left + content.right) / 2;
-    const covers = rect.left <= center && rect.right >= center;
-    return rect.height <= 180 && rect.width >= vw * 0.45 && (covers || overlapRatio(rect) >= 0.15);
-  }
-
-  function consider(el, fromStuck) {
-    if (!el || inDemo(el)) return;
-    const pin = topPinned(el);
-    const own = el.getBoundingClientRect();
-    const cs = getComputedStyle(el);
-    const selfPinned = cs.position === "sticky" || cs.position === "fixed";
-    const scroller =
-      (cs.overflowY === "auto" || cs.overflowY === "scroll") &&
-      own.height >= vh * 0.55 &&
-      own.height <= vh * 1.25;
-    const pinRect = pin ? pin.getBoundingClientRect() : null;
-    if (pin && isBar(pinRect)) {
-      mark(pin, false);
-      return;
-    }
-    if (selfPinned && isBar(own)) {
-      mark(el, false);
-      return;
-    }
-    if (pin && outside(pinRect)) mark(pin, true);
-    if ((selfPinned || scroller) && outside(own)) mark(el, true);
-    if (fromStuck && outside(own) && own.width <= 56 && own.height <= 56) mark(el, true);
-  }
-
-  const seen = [];
-  const bag = new Set();
-  const points = [];
-  for (let y = 8; y < vh; y += 40) {
-    for (let x = 4; x <= 520; x += 52) points.push([x, y], [vw - x, y]);
-  }
-  for (let x = 24; x < vw; x += 160) points.push([x, 8], [x, 48]);
-  for (const [x, y] of points) {
-    for (const el of document.elementsFromPoint(x, y)) bag.add(el);
-  }
-  for (const el of bag) {
-    if (!el || el === document.body || el === document.documentElement || inDemo(el)) continue;
-    seen.push(el);
-  }
-
-  async function nudge() {
-    const root = document.scrollingElement || document.documentElement;
-    const captureId = document.documentElement.dataset.wpCapture;
-    const y0 = root.scrollTop || 0;
-    const maxScroll = Math.max(0, root.scrollHeight - vh);
-    let delta = 120;
-    if (y0 + delta > maxScroll - 1) delta = y0 > 120 ? -120 : 0;
-    if (!delta) return [];
-    const before = seen.map((el) => {
-      const rect = el.getBoundingClientRect();
-      return { el, top: rect.top, left: rect.left };
-    });
-    root.scrollTop = y0 + delta;
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    if (document.documentElement.dataset.wpCapture !== captureId) throw new Error("Capture interrupted");
-    const stuck = [];
-    for (const item of before) {
-      const rect = item.el.getBoundingClientRect();
-      if (Math.abs(rect.top - item.top) <= 2 && Math.abs(rect.left - item.left) <= 2) stuck.push(item.el);
-    }
-    root.scrollTop = y0;
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    return stuck;
-  }
-
-  const firstPass = document.documentElement.dataset.wpOverlays !== "1";
-  if (firstPass) {
-    const captureId = document.documentElement.dataset.wpCapture;
-    const stuck = new Set(await nudge());
-    if (document.documentElement.dataset.wpCapture !== captureId) throw new Error("Capture interrupted");
-    for (const el of seen) consider(el, stuck.has(el));
-    document.documentElement.dataset.wpOverlays = "1";
-  } else {
-    for (const el of seen) consider(el, false);
-  }
-
-  // Fixed and stuck widgets (back-to-top, chat) paint into every screen.
-  // Hide them after the first slice so each appears once.
-  for (const el of pageElements(document)) {
-    if (!el || el.id === "wp-progress" || el.closest?.("#wp-progress")) continue;
-    const cs = getComputedStyle(el);
-    if (cs.position !== "fixed" && cs.position !== "sticky") continue;
-    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) continue;
-    const rect = el.getBoundingClientRect();
-    if (rect.width < 12 || rect.height < 12) continue;
-    if (rect.bottom < 4 || rect.top > vh - 4 || rect.right < 4 || rect.left > vw - 4) continue;
-    if (rect.width * rect.height > vw * vh * 0.62) continue;
-    if (cs.position === "sticky") {
-      const stuckTop = rect.top <= 6 && rect.height <= 200;
-      const stuckBottom = rect.bottom >= vh - 6 && rect.height <= 200 && rect.top > vh * 0.45;
-      if (!stuckTop && !stuckBottom) continue;
-    }
-    mark(el, false);
-  }
-
-  return { count: names.length, names: names.slice(0, 16), span: content };
+  return { count: hidden.length, names: hidden.slice(0, 16) };
 }
 
 export function framesNeedWait() {
@@ -548,17 +417,13 @@ export function framesNeedWait() {
   return waiting;
 }
 export function restorePage() {
-  function restoreStyle(el, attribute) {
-    const saved = el.getAttribute(attribute);
-    if (saved === null) return;
-    const previous = JSON.parse(saved);
+  function applyInlineStyle(el, previous) {
     if (previous === null) {
       // Flush Chromium's lazy CSSOM style attribute before removing it.
       if (el.hasAttribute("style")) el.removeAttribute("style");
     } else {
       el.setAttribute("style", previous);
     }
-    el.removeAttribute(attribute);
   }
   function forEachDeep(root, selector, visit) {
     if (!root?.querySelectorAll) return;
@@ -567,14 +432,21 @@ export function restorePage() {
       if (el.shadowRoot) forEachDeep(el.shadowRoot, selector, visit);
     }
   }
-  forEachDeep(document, "[data-wp-style], [data-wp-sticky]", (el) => {
-    // Undo style edits in reverse order, including elements touched by both passes.
-    restoreStyle(el, "data-wp-style");
-    restoreStyle(el, "data-wp-sticky");
-  });
+  const html = document.documentElement;
+  // A site may detach and reuse an overlay while the capture is running.
+  const captureStyles = html.pageToAiCaptureStyles || new Map();
+  for (const [el, { original }] of captureStyles) applyInlineStyle(el, original);
+  for (const [el, { hidden }] of captureStyles) {
+    if (!hidden || !el.isConnected) continue;
+    // Restoring opacity should not start a visible fade from its capture value.
+    for (const animation of el.getAnimations()) {
+      if (animation instanceof CSSTransition && animation.transitionProperty === "opacity") animation.cancel();
+    }
+  }
+  delete html.pageToAiCaptureStyles;
+  delete html.pageToAiFixedPositions;
   document.getElementById("wp-hide-style")?.remove();
   removeCaptureProgress();
-  delete document.documentElement.dataset.wpOverlays;
   forEachDeep(document, "[data-wp-img]", (img) => {
     let record = {};
     try {
@@ -595,8 +467,10 @@ export function restorePage() {
     el.removeAttribute("data-wp-saved-scroll");
   });
   findMarkedScroller()?.removeAttribute("data-wp-scroller");
-  const html = document.documentElement;
-  restoreStyle(html, "data-wp-html-style");
+  if (html.hasAttribute("data-wp-html-style")) {
+    applyInlineStyle(html, JSON.parse(html.getAttribute("data-wp-html-style")));
+    html.removeAttribute("data-wp-html-style");
+  }
   if (html.dataset.wpScroll !== undefined) {
     const [left, top] = JSON.parse(html.dataset.wpScroll);
     window.scrollTo({ left, top, behavior: "instant" });

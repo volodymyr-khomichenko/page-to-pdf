@@ -139,7 +139,7 @@ test("bottom overlays leave captured rows intact and restore the source tab", { 
     assert.deepEqual(pixels.fixedHeader, [[0, 40]]);
     assert.equal(pixels.stickyHeader.length, 1);
     assert.equal(pixels.sidebar.length, 1);
-    assert.equal(pixels.chat.length, 1);
+    assert.deepEqual(pixels.chat, [], "floating chat covered the first frame");
     assert.deepEqual(pixels.borders, cardBorders, "card rows shifted or repeated at a seam");
     const documentHeight = () => page.evaluate(() => document.documentElement.scrollHeight);
     assert.deepEqual([pixels.width, pixels.height, pixels.scaled, fixed.incomplete], [960, await documentHeight(), false, false]);
@@ -175,7 +175,8 @@ test("bottom overlays leave captured rows intact and restore the source tab", { 
 
     const recoveryBefore = await open("sticky");
     const cancelled = assert.rejects(capture(), /interrupted|detach/i);
-    await page.waitForFunction(() => document.querySelector("#bottom").style.position === "relative");
+    await page.waitForFunction(() => document.querySelector("#bottom").style.position === "relative" &&
+      getComputedStyle(document.querySelector("#chat")).opacity === "0");
     await worker.evaluate(async () => {
       const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       await chrome.debugger.detach({ tabId: tab.id });

@@ -204,8 +204,8 @@ test("document stitch keeps each feed row once and the fixed header only at the 
     assert.equal(report.orangeRuns, 1, "fixed header repeated down the page");
     assert.ok(report.orange >= 80 && report.orange <= 92, `header band ${report.orange}px`);
     assert.deepEqual(report.hits, Array.from({ length: 40 }, () => 1));
-    assert.equal(report.totop, 1, "back-to-top button repeated");
-    assert.equal(report.chat, 1, "chat widget repeated");
+    assert.equal(report.totop, 0, "back-to-top button covered content");
+    assert.equal(report.chat, 0, "chat widget covered content");
   } finally {
     if (browser) await browser.close().catch(() => {});
     server.closeAllConnections?.();
