@@ -733,16 +733,26 @@ test("redaction exports are independent of the original pixels beneath the recta
     // Bounds are in source pixels. The first rectangle touches the top and left
     // edges, the second overlaps it, and the third is one pixel.
     const draws = [[160, 155, -8, -8], [90, 90, 325, 235]];
+    async function drawFromTop(draw, count) {
+      await page.evaluate(async () => {
+        window.scrollTo({ left: 0, top: 0, behavior: "instant" });
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      await dragImage(page, ...draw);
+      assert.equal((await getBoxes(page)).length, count, `Pointer redaction ${count} did not commit`);
+    }
     async function drawSinglePixel() {
       // Browser zoom and DPR can quantize a one-pixel mouse drag. Use the
       // keyboard to select exactly one source pixel below the pointer regions.
-      const scroll = await page.evaluate(() => {
+      const scroll = await page.evaluate(async () => {
         const position = scrollY;
         window.scrollTo({ top: 600, behavior: "instant" });
         document.querySelector("#crop-surface").focus({ preventScroll: true });
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         return position;
       });
       await page.keyboard.press("Enter");
+      await page.waitForSelector('#crop-surface .crop-handles:not([hidden]) [data-resize="se"]', { visible: true });
       await page.keyboard.down("Shift");
       await page.keyboard.press("ArrowLeft");
       await page.keyboard.press("ArrowUp");
@@ -752,14 +762,15 @@ test("redaction exports are independent of the original pixels beneath the recta
     }
     async function drawRegions() {
       await enterRedact(page);
-      for (const draw of draws) await dragImage(page, ...draw);
+      await drawFromTop(draws[0], 1);
+      await drawFromTop(draws[1], 2);
       await drawSinglePixel();
       return getBoxes(page);
     }
     await enterRedact(page);
-    await dragImage(page, ...draws[0]);
+    await drawFromTop(draws[0], 1);
     await redactScreenshot(page, "selection");
-    await dragImage(page, ...draws[1]);
+    await drawFromTop(draws[1], 2);
     await drawSinglePixel();
     const boxes = await getBoxes(page);
     assert.equal(boxes.length, 3);
