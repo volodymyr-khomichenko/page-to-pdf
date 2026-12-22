@@ -753,8 +753,13 @@ test("redaction exports are independent of the original pixels beneath the recta
       });
       await page.keyboard.press("Enter");
       await page.waitForSelector('#crop-surface .crop-handles:not([hidden]) [data-resize="se"]', { visible: true });
+      const { nativeWidth } = await visibleImage(page);
       await page.keyboard.down("Shift");
-      await page.keyboard.press("ArrowLeft");
+      // The initial selection spans one eighth of the source width. Shift
+      // moves the handle 100 source pixels and clamps at a width of one.
+      for (let remaining = nativeWidth; remaining > 0; remaining -= 800) {
+        await page.keyboard.press("ArrowLeft");
+      }
       await page.keyboard.press("ArrowUp");
       await page.keyboard.up("Shift");
       await page.keyboard.press("Enter");
