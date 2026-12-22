@@ -732,21 +732,41 @@ test("redaction exports are independent of the original pixels beneath the recta
 
     // Bounds are in source pixels. The first rectangle touches the top and left
     // edges, the second overlaps it, and the third is one pixel.
-    const draws = [[160, 155, -8, -8], [90, 90, 325, 235], [160, 260, 161, 261]];
+    const draws = [[160, 155, -8, -8], [90, 90, 325, 235]];
+    async function drawSinglePixel() {
+      // Browser zoom and DPR can quantize a one-pixel mouse drag. Use the
+      // keyboard to select exactly one source pixel below the pointer regions.
+      const scroll = await page.evaluate(() => {
+        const position = scrollY;
+        window.scrollTo({ top: 600, behavior: "instant" });
+        document.querySelector("#crop-surface").focus({ preventScroll: true });
+        return position;
+      });
+      await page.keyboard.press("Enter");
+      await page.keyboard.down("Shift");
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.up("Shift");
+      await page.keyboard.press("Enter");
+      await page.evaluate((position) => window.scrollTo({ top: position, behavior: "instant" }), scroll);
+    }
     async function drawRegions() {
       await enterRedact(page);
       for (const draw of draws) await dragImage(page, ...draw);
+      await drawSinglePixel();
       return getBoxes(page);
     }
     await enterRedact(page);
     await dragImage(page, ...draws[0]);
     await redactScreenshot(page, "selection");
-    for (const draw of draws.slice(1)) await dragImage(page, ...draw);
+    await dragImage(page, ...draws[1]);
+    await drawSinglePixel();
     const boxes = await getBoxes(page);
     assert.equal(boxes.length, 3);
     assert.deepEqual(boxes[0].slice(0, 2), [0, 0]);
     assert.ok(boxes[1][0] < boxes[0][2] && boxes[1][1] < boxes[0][3]);
     assert.deepEqual([boxes[2][2] - boxes[2][0], boxes[2][3] - boxes[2][1]], [1, 1]);
+    assert.ok(boxes[2][1] >= Math.max(boxes[0][3], boxes[1][3]), `one-pixel region must be outside the pointer regions: ${JSON.stringify(boxes)}`);
     await redactScreenshot(page, "multiple");
     await dragImage(page, 200, 310, 280, 360);
     await page.click("#redact-undo");
