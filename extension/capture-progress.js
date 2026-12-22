@@ -118,7 +118,7 @@ export function hideCaptureProgress() {
 export function removeCaptureProgress() {
   const host = document.getElementById("wp-progress");
   if (!host?.captureFont) return;
-  host.shadowRoot.querySelector("dialog").close();
+  host.shadowRoot?.querySelector("dialog")?.close();
   document.fonts.delete(host.captureFont);
   host.remove();
 }

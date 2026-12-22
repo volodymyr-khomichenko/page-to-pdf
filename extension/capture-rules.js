@@ -144,10 +144,7 @@ export function sameDocumentUrl(left, right) {
   }
 }
 
-/** Do not run cleanup on a document the capture did not start. */
-export function shouldRestoreDocument({ navigated, docUrl, currentDoc }) {
-  if (navigated) return false;
-  if (!currentDoc) return false;
-  if (docUrl && currentDoc !== docUrl) return false;
-  return true;
+/** The same capture can own a document across URL changes. */
+export function isCaptureDocument(captureId, currentCaptureId) {
+  return Boolean(captureId && currentCaptureId === captureId);
 }

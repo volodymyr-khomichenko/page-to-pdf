@@ -1,7 +1,7 @@
 import { capturePercent, displayCaptureProgress, hideCaptureProgress, mountCaptureProgress, removeCaptureProgress } from "./capture-progress.js";
-import { beginPageCapture, findMarkedScroller, framesNeedWait, hideOverlays, pageElements, preparePage, putStickyInFlow, rememberCaptureStyle, restorePage } from "./page-fns.js";
+import { beginPageCapture, findMarkedScroller, framesNeedWait, hideOverlays, pageElements, preparePage, putStickyInFlow, rememberCaptureStyle, restorePage, setCaptureStyle } from "./page-fns.js";
 import { chooseScrollMode, contentBox, captureOverlap, seamBandCss, innerScrollTarget, matchBandOffset, nextInnerStrip, sidebarColumns, viewportArea } from "./scroll-plan.js";
-import { captureErrorKind, captureIsIncomplete, fitsWorkingCanvas, innerComposition, isForeignTab, planOutputSize, sameDocumentUrl, sanitizeStoredError, shouldRestoreDocument, workingTileHeight } from "./capture-rules.js";
+import { captureErrorKind, captureIsIncomplete, fitsWorkingCanvas, innerComposition, isCaptureDocument, isForeignTab, planOutputSize, sameDocumentUrl, sanitizeStoredError, workingTileHeight } from "./capture-rules.js";
 import { putShot } from "./idb.js";
 import { encodePainted, pngChunk } from "./png.js";
 
@@ -230,7 +230,19 @@ async function send(tabId, method, params) {
 async function evaluate(tabId, fn, extras = [], arg) {
   const prelude = extras.map((helper) => helper.toString()).join("\n");
   const invocation = arg === undefined ? "()" : `(${JSON.stringify(arg)})`;
-  const expression = `${prelude}\n(${fn.toString()})${invocation}`;
+  const job = jobs.get(tabId);
+  const guarded = job?.captureId && fn !== beginPageCapture;
+  const matchUrl = guarded && fn !== restorePage;
+  const checkDocument = guarded
+    ? `!(${isCaptureDocument.toString()})(${JSON.stringify(job.captureId)}, document.documentElement?.dataset.wpCapture)`
+    : "false";
+  const checkUrl = matchUrl
+    ? `!(${sameDocumentUrl.toString()})(location.href, ${JSON.stringify(job.url)})`
+    : "false";
+  const expression = `${prelude}\n(() => {
+    if (${checkDocument} || ${checkUrl}) throw new Error(${JSON.stringify(t("captureNavigated"))});
+    return (${fn.toString()})${invocation};
+  })()`;
   const result = await send(tabId, "Runtime.evaluate", {
     expression,
     awaitPromise: true,
@@ -264,8 +276,7 @@ function throwIfAborted(tabId) {
 }
 
 async function restore(tabId, completed = false) {
-  const job = jobs.get(tabId);
-  if (job?.navigated) return;
+  if (!jobs.get(tabId)?.captureId) return;
   if (aborted.has(tabId)) {
     try {
       await chrome.tabs.get(tabId);
@@ -280,8 +291,7 @@ async function restore(tabId, completed = false) {
     if (!/already attached/i.test(message)) return;
   }
   try {
-    const currentDoc = await evaluate(tabId, () => document.documentElement.dataset.wpDoc || "");
-    if (!shouldRestoreDocument({ navigated: false, docUrl: job?.docUrl || "", currentDoc: currentDoc || "" })) return;
+    // Cleanup is guarded inside the page evaluation, even if the tab URL changed.
     if (completed) await showProgress(tabId, 100).catch(() => {});
     await evaluate(tabId, restorePage, [findMarkedScroller, removeCaptureProgress]);
   } catch {
@@ -979,7 +989,7 @@ async function waitForSlice(tabId) {
 }
 
 async function hideForSlice(tabId, firstSlice) {
-  const report = await evaluate(tabId, hideOverlays, [pageElements, rememberCaptureStyle, putStickyInFlow], { firstSlice });
+  const report = await evaluate(tabId, hideOverlays, [pageElements, rememberCaptureStyle, putStickyInFlow, setCaptureStyle], { firstSlice });
   if (report?.count) {
     console.info("[page-to-pdf] hidden", report.count, (report.names || []).join(", "));
     await send(tabId, "Runtime.evaluate", {
@@ -1136,7 +1146,7 @@ async function scrollStitch(tab, cssHeight, info) {
   }
 }
 
-async function assertSameDocument(tabId, docUrl) {
+async function assertSameDocument(tabId) {
   if (jobs.get(tabId)?.navigated) throw new Error(t("captureNavigated"));
   let attachedHere = false;
   try {
@@ -1146,8 +1156,7 @@ async function assertSameDocument(tabId, docUrl) {
     if (!/already attached/i.test(String(error?.message || error))) throw new Error(t("captureNavigated"));
   }
   try {
-    const still = await evaluate(tabId, () => document.documentElement.dataset.wpDoc || "");
-    if (still !== docUrl) throw new Error(t("captureNavigated"));
+    await evaluate(tabId, () => true);
   } finally {
     if (attachedHere) await detach(tabId);
   }
@@ -1226,11 +1235,11 @@ async function capture(tab, mode = "full") {
     }
     await attach(tabId);
     prepared = true;
-    const job = { url: tab.url || tab.pendingUrl || "", navigated: false };
+    const job = { url: tab.url || tab.pendingUrl || "", captureId: crypto.randomUUID() };
     jobs.set(tabId, job);
-    job.docUrl = await evaluate(tabId, beginPageCapture, [], crypto.randomUUID());
+    job.url = await evaluate(tabId, beginPageCapture, [sameDocumentUrl], { captureId: job.captureId, url: job.url });
     await startProgress(tabId);
-    const info = await evaluate(tabId, preparePage, [viewportArea, chooseScrollMode, findMarkedScroller, pageElements, rememberCaptureStyle, putStickyInFlow]);
+    const info = await evaluate(tabId, preparePage, [viewportArea, chooseScrollMode, findMarkedScroller, pageElements, rememberCaptureStyle, putStickyInFlow, setCaptureStyle, sameDocumentUrl]);
     const started = Date.now();
     console.info(
       "[page-to-pdf] page",
@@ -1260,7 +1269,7 @@ async function capture(tab, mode = "full") {
       await detach(tabId);
     }
     if (!shot) shot = await scrollStitch(tab, info.cssHeight, info);
-    await assertSameDocument(tabId, job.docUrl);
+    await assertSameDocument(tabId);
     throwIfAborted(tabId);
     return await saveCapture(tab, shot, info.scroller || "document", started, info.truncated, async () => {
       await restore(tabId, true);

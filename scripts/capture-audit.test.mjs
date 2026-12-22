@@ -9,7 +9,7 @@ import {
   planOutputSize,
   sameDocumentUrl,
   sanitizeStoredError,
-  shouldRestoreDocument,
+  isCaptureDocument,
   shotsToDelete,
   withoutPageUrl,
   workingTileHeight,
@@ -69,10 +69,10 @@ test("both PDF formats keep every pixel of a 4200×6000 capture in bounded raste
 test("fragment navigation stays on the same document and is not restored after a real navigation", () => {
   assert.equal(sameDocumentUrl("https://example.test/inbox#top", "https://example.test/inbox#end"), true);
   assert.equal(sameDocumentUrl("https://example.test/inbox", "https://example.test/other"), false);
-  assert.equal(shouldRestoreDocument({ navigated: false, docUrl: "https://example.test/a", currentDoc: "https://example.test/a" }), true);
-  assert.equal(shouldRestoreDocument({ navigated: true, docUrl: "https://example.test/a", currentDoc: "https://example.test/a" }), false);
-  assert.equal(shouldRestoreDocument({ navigated: false, docUrl: "https://example.test/a", currentDoc: "https://example.test/b" }), false);
-  assert.equal(shouldRestoreDocument({ navigated: false, docUrl: "https://example.test/a", currentDoc: "" }), false);
+  assert.equal(isCaptureDocument("capture-1", "capture-1"), true);
+  assert.equal(isCaptureDocument("capture-1", "capture-2"), false);
+  assert.equal(isCaptureDocument("capture-1", ""), false);
+  assert.equal(isCaptureDocument("", ""), false);
 });
 
 test("stored errors are codes, not addresses", () => {

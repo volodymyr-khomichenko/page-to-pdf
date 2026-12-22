@@ -1,3 +1,6 @@
+import { removeCaptureProgress } from "./capture-progress.js";
+import { sameDocumentUrl } from "./capture-rules.js";
+
 /** The marked scroller, including one that lives in an open shadow root. */
 export function findMarkedScroller(root = document) {
   function walk(node) {
@@ -22,12 +25,12 @@ export function* pageElements(root) {
   }
 }
 
-export function beginPageCapture(captureId) {
+export function beginPageCapture({ captureId, url }) {
+  if (url && !sameDocumentUrl(location.href, url)) throw new Error("The page changed during capture.");
   const html = document.documentElement;
   html.dataset.wpCapture = captureId;
-  html.dataset.wpDoc = location.href;
   html.dataset.wpScroll = JSON.stringify([window.scrollX, window.scrollY]);
-  return html.dataset.wpDoc;
+  return location.href;
 }
 
 export async function preparePage() {
@@ -35,11 +38,12 @@ export async function preparePage() {
   const html = document.documentElement;
   const documentRoot = document.scrollingElement || html;
   const captureId = html.dataset.wpCapture;
-  html.dataset.wpHtmlStyle = JSON.stringify(html.getAttribute("style"));
-  html.style.setProperty("scroll-behavior", "auto", "important");
+  const url = location.href;
+  setCaptureStyle(html, rememberCaptureStyle(html), "scroll-behavior", "auto");
 
   function checkPreparing() {
     if (html.dataset.wpCapture !== captureId) throw new Error("Capture interrupted");
+    if (!sameDocumentUrl(location.href, url)) throw new Error("The page changed during capture.");
   }
 
   function promoteImages() {
@@ -52,27 +56,26 @@ export async function preparePage() {
       }
     };
     walk(document);
+    function setImageAttribute(img, name, value) {
+      const current = img.getAttribute(name);
+      if (current === value) return;
+      const images = html.pageToAiCaptureImages ??= new Map();
+      const attributes = images.get(img) || new Map();
+      attributes.set(name, { original: current, applied: value });
+      images.set(img, attributes);
+      img.setAttribute(name, value);
+    }
     for (const img of images) {
-      if (!img.hasAttribute("data-wp-img")) {
-        img.setAttribute(
-          "data-wp-img",
-          JSON.stringify({
-            src: img.hasAttribute("src") ? img.getAttribute("src") : null,
-            srcset: img.hasAttribute("srcset") ? img.getAttribute("srcset") : null,
-            loading: img.hasAttribute("loading") ? img.getAttribute("loading") : null,
-          }),
-        );
-      }
       const lazy =
         img.getAttribute("data-src") ||
         img.getAttribute("data-lazy-src") ||
         img.getAttribute("data-original");
       if (lazy && (!img.getAttribute("src") || String(img.src || "").startsWith("data:"))) {
-        img.src = lazy;
+        setImageAttribute(img, "src", lazy);
       }
       const srcset = img.getAttribute("data-srcset");
-      if (srcset && !img.getAttribute("srcset")) img.setAttribute("srcset", srcset);
-      img.loading = "eager";
+      if (srcset && !img.getAttribute("srcset")) setImageAttribute(img, "srcset", srcset);
+      setImageAttribute(img, "loading", "eager");
     }
   }
 
@@ -254,8 +257,13 @@ export async function preparePage() {
 export function rememberCaptureStyle(el) {
   const root = document.documentElement;
   const styles = root.pageToAiCaptureStyles ??= new Map();
-  if (!styles.has(el)) styles.set(el, { original: el.getAttribute("style"), sticky: false, edge: false, hidden: false });
+  if (!styles.has(el)) styles.set(el, { original: el.getAttribute("style"), applied: new Map(), sticky: false, edge: false, hidden: false });
   return styles.get(el);
+}
+
+export function setCaptureStyle(el, record, property, value) {
+  el.style.setProperty(property, value, "important");
+  record.applied.set(property, value);
 }
 
 export function putStickyInFlow(el, style) {
@@ -263,8 +271,8 @@ export function putStickyInFlow(el, style) {
   const original = rememberCaptureStyle(el);
   original.sticky = true;
   original.edge = [style.top, style.right, style.bottom, style.left].some((inset) => Math.abs(parseFloat(inset)) <= 24);
-  el.style.setProperty("position", "relative", "important");
-  el.style.setProperty("inset", "auto", "important");
+  setCaptureStyle(el, original, "position", "relative");
+  for (const edge of ["top", "right", "bottom", "left"]) setCaptureStyle(el, original, edge, "auto");
 }
 
 export function hideOverlays({ firstSlice }) {
@@ -382,8 +390,8 @@ export function hideOverlays({ firstSlice }) {
     if (shell || (!floatingOverlay && !repeatedFixed)) continue;
     const original = rememberCaptureStyle(el);
     original.hidden = true;
-    el.style.setProperty("transition-property", "none", "important");
-    el.style.setProperty("opacity", "0", "important");
+    setCaptureStyle(el, original, "transition-property", "none");
+    setCaptureStyle(el, original, "opacity", "0");
     hidden.push(el.id ? "#" + el.id : el.tagName.toLowerCase());
   }
   return { count: hidden.length, names: hidden.slice(0, 16) };
@@ -433,9 +441,24 @@ export function restorePage() {
     }
   }
   const html = document.documentElement;
-  // A site may detach and reuse an overlay while the capture is running.
+  removeCaptureProgress();
+  document.getElementById("wp-hide-style")?.remove();
+  // Restore capture-owned declarations, preserving edits made by the page during capture.
   const captureStyles = html.pageToAiCaptureStyles || new Map();
-  for (const [el, { original }] of captureStyles) applyInlineStyle(el, original);
+  const scratch = document.createElement("div");
+  for (const [el, { original, applied }] of captureStyles) {
+    applyInlineStyle(scratch, original);
+    for (const [property, value] of applied) scratch.style.setProperty(property, value, "important");
+    if (el.style.cssText === scratch.style.cssText) {
+      applyInlineStyle(el, original);
+      continue;
+    }
+    applyInlineStyle(scratch, original);
+    for (const [property, value] of applied) {
+      if (el.style.getPropertyValue(property) !== value || el.style.getPropertyPriority(property) !== "important") continue;
+      el.style.setProperty(property, scratch.style.getPropertyValue(property), scratch.style.getPropertyPriority(property));
+    }
+  }
   for (const [el, { hidden }] of captureStyles) {
     if (!hidden || !el.isConnected) continue;
     // Restoring opacity should not start a visible fade from its capture value.
@@ -445,38 +468,24 @@ export function restorePage() {
   }
   delete html.pageToAiCaptureStyles;
   delete html.pageToAiFixedPositions;
-  document.getElementById("wp-hide-style")?.remove();
-  removeCaptureProgress();
-  forEachDeep(document, "[data-wp-img]", (img) => {
-    let record = {};
-    try {
-      record = JSON.parse(img.getAttribute("data-wp-img") || "{}");
-    } catch {
-      record = {};
+  for (const [img, attributes] of html.pageToAiCaptureImages || []) {
+    for (const [name, { original, applied }] of attributes) {
+      if (img.getAttribute(name) !== applied) continue;
+      if (original === null) img.removeAttribute(name);
+      else img.setAttribute(name, original);
     }
-    if (record.src == null) img.removeAttribute("src");
-    else img.setAttribute("src", record.src);
-    if (record.srcset == null) img.removeAttribute("srcset");
-    else img.setAttribute("srcset", record.srcset);
-    if (record.loading == null) img.removeAttribute("loading");
-    else img.setAttribute("loading", record.loading);
-    img.removeAttribute("data-wp-img");
-  });
+  }
+  delete html.pageToAiCaptureImages;
   forEachDeep(document, "[data-wp-saved-scroll]", (el) => {
     el.scrollTo({ top: Number(el.getAttribute("data-wp-saved-scroll")), behavior: "instant" });
     el.removeAttribute("data-wp-saved-scroll");
   });
   findMarkedScroller()?.removeAttribute("data-wp-scroller");
-  if (html.hasAttribute("data-wp-html-style")) {
-    applyInlineStyle(html, JSON.parse(html.getAttribute("data-wp-html-style")));
-    html.removeAttribute("data-wp-html-style");
-  }
   if (html.dataset.wpScroll !== undefined) {
     const [left, top] = JSON.parse(html.dataset.wpScroll);
     window.scrollTo({ left, top, behavior: "instant" });
     delete html.dataset.wpScroll;
   }
-  delete html.dataset.wpDoc;
   delete html.dataset.wpCapture;
   return true;
 }
