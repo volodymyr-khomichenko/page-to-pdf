@@ -50,6 +50,28 @@ async function verifyCrop({ page, info }) {
   await page.waitForSelector('#zoom-native[aria-pressed="true"]');
   await page.evaluate(() => window.scrollTo(0, 0));
   assert.deepEqual(await selection(), drawn);
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  await page.setViewport({ ...viewport, height: 850 });
+  // Measure each actual pointer target, including the three bottom handles.
+  for (const direction of ["nw", "n", "ne", "e", "se", "s", "sw", "w"]) {
+    const start = await page.$eval(`[data-resize="${direction}"]`, (handle) => {
+      const { x, y, width, height } = handle.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    });
+    const end = { x: start.x + 12, y: start.y + 16 };
+    await drag(page, start, end);
+    const expected = { ...drawn };
+    if (direction.includes("s")) expected.bottom += 16;
+    if (direction.includes("n")) expected.top += 16;
+    if (direction.includes("e")) expected.right += 12;
+    if (direction.includes("w")) expected.left += 12;
+    assert.deepEqual(await selection(), expected, direction);
+    const moved = { x: direction === "n" || direction === "s" ? start.x : end.x,
+      y: direction === "e" || direction === "w" ? start.y : end.y };
+    await drag(page, moved, start);
+    assert.deepEqual(await selection(), drawn, direction + " reverse");
+  }
+  await page.setViewport(viewport);
   const east = await page.$eval('[data-resize="e"]', (handle) => {
     const { x, y, width, height } = handle.getBoundingClientRect();
     return { x: x + width / 2, y: y + height / 2 };

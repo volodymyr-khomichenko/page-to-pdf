@@ -219,11 +219,21 @@ function safeName(title) {
 }
 
 async function send(tabId, method, params) {
+  // Hidden tabs can suspend animation frames indefinitely. Interrupt the pending
+  // command, then let the normal finally path restore this document and detach.
+  const job = jobs.get(tabId);
   try {
-    return await chrome.debugger.sendCommand({ tabId }, method, params);
+    if (!job?.captureId || job.restoring) return await chrome.debugger.sendCommand({ tabId }, method, params);
+    if (job.switched) throw new Error(t("wrongTab"));
+    const interrupted = new Promise((_, reject) => {
+      job.interrupt = () => reject(new Error(t("wrongTab")));
+    });
+    return await Promise.race([chrome.debugger.sendCommand({ tabId }, method, params), interrupted]);
   } catch (error) {
     if (captureErrorKind(error?.message || error) === "cancelled") throw new Error(t("captureInterrupted"));
     throw error;
+  } finally {
+    if (job) delete job.interrupt;
   }
 }
 
@@ -271,12 +281,14 @@ async function detach(tabId) {
 }
 
 function throwIfAborted(tabId) {
+  if (jobs.get(tabId)?.switched) throw new Error(t("wrongTab"));
   if (jobs.get(tabId)?.navigated) throw new Error(t("captureNavigated"));
   if (aborted.has(tabId)) throw new Error(t("captureInterrupted"));
 }
 
 async function restore(tabId, completed = false) {
   if (!jobs.get(tabId)?.captureId) return;
+  jobs.get(tabId).restoring = true;
   if (aborted.has(tabId)) {
     try {
       await chrome.tabs.get(tabId);
@@ -301,12 +313,18 @@ async function restore(tabId, completed = false) {
   }
 }
 
+// One capture lock serializes both modes. Space calls across jobs as well
+// as fallback slices, and check the active tab after any quota wait.
+let nextVisibleCall = 0;
 async function captureThisTab(tab) {
+  const delay = nextVisibleCall - performance.now();
+  if (delay > 0) await sleep(Math.ceil(delay));
   throwIfAborted(tab.id);
   const current = await chrome.tabs.get(tab.id);
   const [active] = await chrome.tabs.query({ active: true, windowId: current.windowId });
   const switched = () => jobs.get(tab.id)?.switched;
   if (switched() || isForeignTab(tab.id, active?.id)) throw new Error(t("wrongTab"));
+  nextVisibleCall = performance.now() + 1000 / chrome.tabs.MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND + 25;
   const dataUrl = await chrome.tabs.captureVisibleTab(current.windowId, { format: "png" });
   const [still] = await chrome.tabs.query({ active: true, windowId: current.windowId });
   if (switched() || isForeignTab(tab.id, still?.id)) throw new Error(t("wrongTab"));
@@ -417,9 +435,12 @@ async function settleScroll(tabId, target) {
         new Promise((resolve) => {
           const marked = findMarkedScroller();
           const root = marked || document.scrollingElement || document.documentElement;
-          const viewport = marked ? marked.clientHeight : window.innerHeight;
+          // innerHeight rounds fractional CSS rows. That error accumulates
+          // across seams at high zoom. Keep the subpixel height until PNG cuts.
+          const view = window.visualViewport;
+          const viewport = marked ? marked.clientHeight : view?.scale === 1 ? view.height : window.innerHeight;
           const maxScroll = Math.max(0, root.scrollHeight - viewport);
-          const y = Math.min(requested, maxScroll);
+          const y = !marked && requested >= maxScroll - 1 ? maxScroll : Math.min(requested, maxScroll);
           if (marked) marked.scrollTo({ top: y, behavior: "instant" });
           else window.scrollTo({ left: 0, top: y, behavior: "instant" });
           requestAnimationFrame(() =>
@@ -471,9 +492,9 @@ async function showProgress(tabId, percent) {
   await evaluate(tabId, displayCaptureProgress, [], percent);
 }
 
-function surfaceTooTall(bytes, viewport) {
+function surfaceTooTall(bytes, viewport, dpr) {
   const size = pngSize(bytes);
-  return Boolean(size && viewport > 0 && size.height > viewport * 1.35);
+  return Boolean(size && viewport > 0 && size.height > viewport * dpr * 1.35);
 }
 
 async function grabViewport(tabId) {
@@ -1027,7 +1048,7 @@ async function captureSurface(tabId, info) {
     await evaluate(tabId, hideCaptureProgress);
     const tile = await grabViewport(tabId);
     await showProgress(tabId, capturePercent(committed, reachable));
-    if (surfaceTooTall(tile, pos.viewport)) {
+    if (surfaceTooTall(tile, pos.viewport, info.dpr)) {
       console.info("[page-to-pdf] surface taller than the viewport, using scroll-stitch");
       return null;
     }
@@ -1211,7 +1232,7 @@ async function capture(tab, mode = "full") {
     startKeepAlive();
     await chrome.action.setBadgeBackgroundColor({ tabId, color: "#2449D8" }).catch(() => {});
     await chrome.action.setBadgeText({ tabId, text: "…" }).catch(() => {});
-    if (!tab.url && !tab.pendingUrl) {
+    if (tab.windowId == null || (!tab.url && !tab.pendingUrl)) {
       try {
         tab = await chrome.tabs.get(tabId);
       } catch {
@@ -1233,10 +1254,11 @@ async function capture(tab, mode = "full") {
       const image = { ...size, blob: new Blob([bytes], { type: "image/png" }) };
       return await saveCapture(tab, { image, slices: 1, path: "visible-area" }, "viewport", started);
     }
+    const job = { url: tab.url || tab.pendingUrl || "", captureId: crypto.randomUUID(), windowId: tab.windowId };
+    jobs.set(tabId, job);
+    if (!(await chrome.tabs.get(tabId)).active) throw new Error(t("wrongTab"));
     await attach(tabId);
     prepared = true;
-    const job = { url: tab.url || tab.pendingUrl || "", captureId: crypto.randomUUID() };
-    jobs.set(tabId, job);
     job.url = await evaluate(tabId, beginPageCapture, [sameDocumentUrl], { captureId: job.captureId, url: job.url });
     await startProgress(tabId);
     const info = await evaluate(tabId, preparePage, [viewportArea, chooseScrollMode, findMarkedScroller, pageElements, rememberCaptureStyle, putStickyInFlow, setCaptureStyle, sameDocumentUrl]);
@@ -1367,7 +1389,9 @@ chrome.commands.onCommand.addListener((command, tab) => {
 
 chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
   const job = jobs.get(captureLock);
-  if (job?.visibleWindowId === windowId && captureLock !== tabId) job.switched = true;
+  if (!job || captureLock === tabId || (job.windowId ?? job.visibleWindowId) !== windowId) return;
+  job.switched = true;
+  job.interrupt?.();
 });
 
 chrome.tabs.onUpdated.addListener((tabId, info) => {

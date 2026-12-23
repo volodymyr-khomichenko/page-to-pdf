@@ -10,6 +10,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const required = [
   ["scripts/capture-audit.test.mjs", ["1262×24000 stays native", "2400×7300 stays native", "900×7000 stays native"]],
   ["scripts/qa-capture.test.mjs", ["qa capture"]],
+  ["scripts/capture-zoom.test.mjs", ["native rows at browser zoom on DPR 1", "native rows at browser zoom on DPR 2"]],
+  ["scripts/capture-modes.test.mjs", ["both Chrome capture modes"]],
   ["scripts/capture-navigation.test.mjs", ["Full Page restores its own document"]],
   ["scripts/result-toolbar.test.mjs", ["result toolbar separates exports"]],
   ["scripts/document-capture.test.mjs", ["document stitch"]],

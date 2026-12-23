@@ -156,6 +156,30 @@ test("Full Page restores its own document after History API navigation and leave
       }
     }
 
+    // Remain on the other tab. A background requestAnimationFrame must not
+    // keep the debugger attached until the user returns.
+    const other = await browser.newPage();
+    await page.bringToFront();
+    await prepare(null);
+    const original = await pageState();
+    const switching = capture();
+    await page.waitForFunction(() =>
+      Number(document.querySelector("#wp-progress")?.shadowRoot?.querySelector(".fill")?.style.width.replace("%", "")) > 0);
+    await other.bringToFront();
+    const cancelled = await Promise.race([
+      switching,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("Tab switch stalled")), 4000).unref()),
+    ]);
+    assert.match(cancelled.error, /another tab/i);
+    assert.deepEqual(await pageState(), original);
+    await assertDebuggerDetached();
+    assert.equal(await other.evaluate(() => document.visibilityState), "visible");
+    const retried = await capture();
+    assert.ok(retried.id, retried.error);
+    assert.equal(retried.height, 2800);
+    await assertDebuggerDetached();
+    await page.bringToFront();
+
     const replaced = await prepare("reload");
     const reloaded = page.waitForNavigation({ waitUntil: "load" });
     const outcome = await capture();
